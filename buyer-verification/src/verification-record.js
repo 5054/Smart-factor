@@ -4,6 +4,7 @@
 // response behind each check, the overall outcome and the authoritative invoice fields from ZRA.
 // Records are frozen once built; a new attempt creates a new record, so the history is kept.
 import { randomUUID } from 'node:crypto';
+import { normalizeMarkId } from './mark-id.js';
 
 // Pending the team leader's decision on invoice status values (issue #5, point 7).
 // Keep these in one place so renaming them is a one-line change.
@@ -48,7 +49,7 @@ export function createVerificationRecord({ markId, checks, invoice = null, actor
 
   return deepFreeze(structuredClone({
     verification_id: id,
-    mark_id: markId,
+    mark_id: normalizeMarkId(markId),
     outcome,
     reason_code: deciding?.code ?? null,
     reason_message: deciding?.message ?? null,

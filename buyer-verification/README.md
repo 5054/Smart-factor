@@ -87,3 +87,23 @@ const record = store.add(createVerificationRecord({
 Records are frozen when built. A retry creates a new record, so `store.history(markId)` shows every attempt and `store.latest(markId)` the current one. The store is in memory until the team picks a database.
 
 Outcome names are provisional until the team leader decides the status values (issue #5, point 7); they live in `OUTCOMES`. The tamper-evident audit log (hash chain, FR-M-004) belongs to module 4; verification will send it an event once that interface is agreed.
+
+## Duplicate Mark ID check (`src/duplicate-check.js`)
+
+FR-C-006: one invoice can only be registered once, so it cannot be financed twice. A Mark ID is registered when it has a `verified` record. Pending and rejected attempts do not count, so a supplier can retry after an outage or a typo.
+
+```js
+import { checkDuplicate } from './src/duplicate-check.js';
+
+const duplicate = checkDuplicate(markId, store);
+if (!duplicate.passed) {
+  store.add(createVerificationRecord({ markId, checks: [duplicate], actor: userId })); // rejected, DUPLICATE_MARK_ID
+} else {
+  // ...VSDC lookup, then store.add(...) as above
+}
+```
+
+- Run it **before** the VSDC lookup, so duplicates never reach ZRA.
+- `store.add` also refuses a second verified record for the same Mark ID (error `code: 'DUPLICATE_MARK_ID'`). This catches two submissions that passed the check at the same time; record the second one as a duplicate rejection.
+- Mark IDs are trimmed and upper-cased everywhere (`src/mark-id.js`), so `zra-mk-000123` matches `ZRA-MK-000123`.
+- The message does not say who registered the invoice; the existing `verification_id` is kept in the check's `source` for admins and fraud review.
