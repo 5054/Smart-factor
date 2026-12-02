@@ -25,9 +25,9 @@ From [`docs/api-contract.md`](../../docs/api-contract.md):
 | `GET` | `/vsdc/taxpayers/{tpin}/compliance` | `{ "tpin", "compliant" }`, or `404 TAXPAYER_NOT_FOUND` |
 | `GET` | `/health` | `{ "status": "ok" }` |
 
-Errors use `{ "error": { "code": "...", "message": "..." } }`.
+Errors use the shared format from the contract: `{ "error": { "code": "...", "message": "..." } }`.
 
-Two additions to the contract, pending the team leader's approval: invoices also return `supplier_name` and `buyer_name` (the screens need them, FR-C-003), and invoices do not include a `status` field, because the platform sets the status after verification, not ZRA.
+As agreed in issue #5, invoices also return `supplier_name` and `buyer_name` (the screens need them, FR-C-003) and do not include a `status` field, because the platform sets the status after verification, not ZRA.
 
 ## Test scenarios
 
