@@ -52,3 +52,38 @@ Calls never throw for service problems. They return `{ ok: true, data, source }`
 | `NETWORK_ERROR` | Yes | VSDC could not be reached |
 
 Pass `{ scenario: 'unavailable' | 'slow' }` as a second argument to force outages against the mock.
+
+## Verification record (`src/verification-record.js`, `src/verification-store.js`)
+
+One record per verification attempt (FR-C-007, FR-B-004, DR-02). It holds every check that ran, the raw source response behind each one, the outcome and, only when verified, the authoritative invoice fields from ZRA.
+
+```js
+import { checkFromVsdc, createVerificationRecord } from './src/verification-record.js';
+import { createVerificationStore } from './src/verification-store.js';
+
+const store = createVerificationStore();
+const lookup = await vsdc.getInvoice(markId);
+const record = store.add(createVerificationRecord({
+  markId,
+  checks: [checkFromVsdc('invoice_lookup', lookup)], // mismatch and duplicate checks are added here later
+  invoice: lookup.ok ? lookup.data : null,
+  actor: userId,
+}));
+// record.outcome: 'verified' | 'rejected' | 'pending'
+```
+
+| Field | Notes |
+| --- | --- |
+| `verification_id` | UUID |
+| `mark_id` | |
+| `outcome` | `rejected` if any check failed, else `pending` if any service did not answer, else `verified` |
+| `reason_code`, `reason_message` | From the first failed check (or the first pending one); `null` when verified |
+| `invoice` | ZRA invoice fields, only when `verified`; otherwise `null` |
+| `simulation` | `true` when any source was the mock |
+| `checks` | `{ name, passed: true / false / null, code, message, source }` per check |
+| `actor` | User ID, or `system` |
+| `created_at` | ISO timestamp |
+
+Records are frozen when built. A retry creates a new record, so `store.history(markId)` shows every attempt and `store.latest(markId)` the current one. The store is in memory until the team picks a database.
+
+Outcome names are provisional until the team leader decides the status values (issue #5, point 7); they live in `OUTCOMES`. The tamper-evident audit log (hash chain, FR-M-004) belongs to module 4; verification will send it an event once that interface is agreed.
