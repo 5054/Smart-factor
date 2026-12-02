@@ -4,13 +4,16 @@
 
 ## Area
 
-- [ ] Core engine / database
-- [ ] Mock services
-- [ ] Supplier app
-- [ ] Buyer / oversight app
-- [ ] Media / docs
+- [ ] Module 1: Authentication and supplier (George)
+- [ ] Module 2: Buyer and invoice verification (Kelvin)
+- [ ] Module 3: Financing, wallet and settlement (Ephraim)
+- [ ] Module 4: Intelligence, security and oversight (Kondwani)
+- [ ] Module 5: Quality assurance (Rhoda)
 
 ## Checklist
+
+- [ ] Target branch is `develop` (only the team leader targets `main`)
+- [ ] No changes to README, CONTRIBUTING, `.github/` or `scripts/` without the team leader's approval
 
 - [ ] Builds and runs locally
 - [ ] Tests added or updated (required for rules engine changes)
