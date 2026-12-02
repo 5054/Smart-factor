@@ -147,7 +147,7 @@ if (!check.passed) {
 
 | Code | Meaning |
 | --- | --- |
-| `INVOICE_NOT_VERIFIED` | No verified record for this Mark ID (unknown, pending or rejected): nobody can approve it |
+| `INVOICE_NOT_VERIFIED` | No verified record for this Mark ID (unknown, pending or `verification_failed`): nobody can approve it |
 | `BUYER_TPIN_MISMATCH` | The account's business is not the invoice's buyer (this includes the supplier) |
 | `INVALID_INPUT` | The account has no `user_id` or no 10-digit business TPIN |
 
@@ -170,7 +170,7 @@ buyerFlow.commit({ markId, account, dueDate: '2027-01-31', terms: '60 days' }); 
 buyerFlow.canFinance(markId); // { allowed, reason } — for module 3 (FR-D-007)
 ```
 
-Decisions: `pending` → `confirmed` | `disputed` | `clarification_requested`. Commitment: `none` → `committed`. These follow issue #5 point 7 and are provisional; they live in `DECISIONS` and `COMMITMENT`.
+Decisions: `pending` → `confirmed` | `disputed` | `clarification_requested`. Commitment: `none` → `committed`. These are the values agreed in issue #5 point 7 and the contract; they live in `DECISIONS` and `COMMITMENT`.
 
 | From | Can become |
 | --- | --- |

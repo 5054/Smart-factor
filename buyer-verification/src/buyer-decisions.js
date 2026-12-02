@@ -7,7 +7,7 @@ import { randomUUID } from 'node:crypto';
 import { checkBuyerTpin } from './buyer-check.js';
 import { normalizeMarkId } from './mark-id.js';
 
-// Pending the team leader's decision on status values (issue #5, point 7). Renaming them is a change here only.
+// Status values agreed in issue #5 (point 7) and docs/api-contract.md ("Buyer decision and commitment").
 export const DECISIONS = Object.freeze({
   PENDING: 'pending',
   CONFIRMED: 'confirmed', // invoice accepted and delivery confirmed

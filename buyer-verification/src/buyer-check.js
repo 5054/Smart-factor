@@ -14,7 +14,7 @@ export function checkBuyerTpin({ markId, account, store }) {
     return fail('INVALID_INPUT', 'The signed-in account has no valid business TPIN', null);
   }
 
-  // Only a verified record is trusted. A pending or rejected invoice cannot be approved by anyone.
+  // Only a verified record is trusted. A pending or failed invoice cannot be approved by anyone.
   const record = store.verifiedRecord(markId);
   if (!record?.invoice?.buyer_tpin) {
     return fail('INVOICE_NOT_VERIFIED', 'This invoice has not been verified with ZRA', null);
