@@ -154,3 +154,33 @@ if (!check.passed) {
 - The buyer TPIN comes from the verified ZRA record, never from what the supplier typed.
 - Messages never name the real buyer, because the account may belong to another business (NFR-A-004).
 - The account's role and business approval (FR-B-002) are module 1's job; this check only compares TPINs.
+
+## Buyer decision flow (`src/buyer-decisions.js`)
+
+Buyer review, decision and payment commitment (FR-D-003 to FR-D-005, FR-D-007). Every action runs the buyer TPIN check first, so only the buyer on the verified invoice can act.
+
+```js
+import { createBuyerDecisions } from './src/buyer-decisions.js';
+
+const buyerFlow = createBuyerDecisions({ verifications: store, onEvent: (event) => { /* audit log, notifications */ } });
+
+buyerFlow.decide({ markId, account, decision: 'confirmed', deliveryConfirmed: true });
+buyerFlow.decide({ markId, account, decision: 'disputed', reason: 'Goods damaged' });
+buyerFlow.commit({ markId, account, dueDate: '2027-01-31', terms: '60 days' }); // dueDate defaults to the ZRA due date
+buyerFlow.canFinance(markId); // { allowed, reason } — for module 3 (FR-D-007)
+```
+
+Decisions: `pending` → `confirmed` | `disputed` | `clarification_requested`. Commitment: `none` → `committed`. These follow issue #5 point 7 and are provisional; they live in `DECISIONS` and `COMMITMENT`.
+
+| From | Can become |
+| --- | --- |
+| `pending`, `clarification_requested` | `confirmed`, `disputed`, `clarification_requested` |
+| `confirmed` | `disputed` (only before the commitment) |
+| `disputed` | nothing; reopening is an admin review (FR-H-006) |
+
+- `confirmed` needs `deliveryConfirmed: true`; `disputed` and `clarification_requested` need a reason.
+- `commit` needs a current `confirmed` decision and happens once. The amount is always the ZRA total; the due date cannot be in the past or before the invoice date.
+- `canFinance` is `true` only for a verified, confirmed and committed invoice. Credit notes and fraud holds are checked by their own modules.
+- Each recorded action calls `onEvent` once with `{ event_type, mark_id, actor, payload, created_at }`, the audit event shape from `docs/api-contract.md` without the hash-chain fields that module 4 adds. Only `buyer_confirmed` is in the contract; `buyer_disputed`, `buyer_clarification_requested` and `buyer_committed` are proposals (`EVENTS`). A failing listener does not undo the action.
+
+Not built yet, because they depend on other modules: delivery details beyond yes/no (FR-D-002, module 1's submission form), buyer notifications (FR-D-001), the signed commitment (FR-D-006, should-have), and step-up verification before committing (FR-A-008, module 1).
