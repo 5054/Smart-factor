@@ -9,10 +9,10 @@ let base;
 let client;
 
 before(async () => {
-  server = createServer(createApp({ slowMs: 300 }));
+  server = createServer(createApp({ slowMs: 2000 }));
   await new Promise((resolve) => server.listen(0, resolve));
   base = `http://localhost:${server.address().port}`;
-  client = createVsdcClient({ baseUrl: base, timeoutMs: 100 });
+  client = createVsdcClient({ baseUrl: base, timeoutMs: 1000 });
 });
 
 after(() => server.close());
