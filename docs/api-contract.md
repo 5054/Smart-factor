@@ -1,4 +1,4 @@
-# API contract (draft — Dev 1 and Dev 2 to confirm on Day 1)
+# API contract (draft — to be confirmed by the team leader with module owners)
 
 All services are **simulations**. Amounts are in Zambian kwacha as decimal strings with 2 decimal places (e.g. `"116000.00"`) so no precision is lost. Dates are ISO 8601 (`"2026-12-02"`). Field names use `snake_case`.
 
@@ -32,7 +32,7 @@ All services are **simulations**. Amounts are in Zambian kwacha as decimal strin
 | `net_amount`, `vat_amount` | decimal string | Amounts being reversed |
 | `issue_date` | date | |
 
-## Mock service endpoints (Dev 2)
+## Mock service endpoints (`/vsdc`: Kelvin · `/lender`, `/zamtel`: Kondwani)
 
 | Method | Path | Returns |
 | --- | --- | --- |
@@ -43,7 +43,7 @@ All services are **simulations**. Amounts are in Zambian kwacha as decimal strin
 | `POST` | `/zamtel/collections` | Body `{ mark_id, payer_tpin, amount }` → `{ collection_id, status }` |
 | `POST` | `/zamtel/payouts` | Body `{ wallet_id, amount, purpose }` → `{ payout_id, status }`; `purpose` is `operating`, `vat_wallet`, `lender_repayment` |
 
-## Rules engine outputs (Dev 1)
+## Rules engine outputs (Kondwani)
 
 `quote_advance(invoice, advance_rate=0.80, fee_rate=0.025)` →
 
@@ -72,4 +72,4 @@ All services are **simulations**. Amounts are in Zambian kwacha as decimal strin
 | `prev_hash` | hash of previous event |
 | `hash` | SHA-256 of `prev_hash` + this event's canonical JSON |
 
-Any change to this file needs a PR reviewed by both Dev 1 and Dev 2.
+Any change to this file needs the team leader's approval and should be discussed with the module owners it affects.
