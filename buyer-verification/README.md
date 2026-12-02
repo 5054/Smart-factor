@@ -107,3 +107,26 @@ if (!duplicate.passed) {
 - `store.add` also refuses a second verified record for the same Mark ID (error `code: 'DUPLICATE_MARK_ID'`). This catches two submissions that passed the check at the same time; record the second one as a duplicate rejection.
 - Mark IDs are trimmed and upper-cased everywhere (`src/mark-id.js`), so `zra-mk-000123` matches `ZRA-MK-000123`.
 - The message does not say who registered the invoice; the existing `verification_id` is kept in the check's `source` for admins and fraud review.
+
+## Mismatch check (`src/mismatch-check.js`)
+
+FR-C-005, FR-I-002: reject the invoice when what the supplier entered differs from the ZRA record. Run it after a successful VSDC lookup.
+
+```js
+import { checkMismatch } from './src/mismatch-check.js';
+
+const lookup = await vsdc.getInvoice(markId);
+const checks = [checkFromVsdc('invoice_lookup', lookup)];
+if (lookup.ok) checks.push(checkMismatch({ buyer_tpin, gross_amount }, lookup.data));
+store.add(createVerificationRecord({ markId, checks, invoice: lookup.ok ? lookup.data : null, actor: userId }));
+```
+
+The compared fields are in `MISMATCH_FIELDS`: buyer TPIN and total amount, as suggested in issue #5 point 4 and pending the team leader's decision. VAT amount and invoice date are supported too; add them to the list to switch them on.
+
+| Code | Meaning |
+| --- | --- |
+| `DETAILS_MISMATCH` | One or more fields differ; `source.fields` lists them |
+| `INVALID_INPUT` | A field is missing or malformed (TPIN not 10 digits, amount not like `116000.00`, date not `YYYY-MM-DD`) |
+
+- Amounts are compared in cents, so `116000`, `116000.0` and `116000.00` all match. Commas and negative amounts are refused.
+- The message names the fields that differ but never the ZRA values, so it cannot be used to look them up.
