@@ -32,7 +32,7 @@ All services are **simulations**. Amounts are in Zambian kwacha as decimal strin
 | `net_amount`, `vat_amount` | decimal string | Amounts being reversed |
 | `issue_date` | date | |
 
-## Mock service endpoints (`/vsdc`: Kelvin · `/lender`, `/zamtel`: Kondwani)
+## Mock service endpoints (`/vsdc`: Kelvin · `/lender`, `/zamtel`: Ephraim)
 
 | Method | Path | Returns |
 | --- | --- | --- |
@@ -43,7 +43,7 @@ All services are **simulations**. Amounts are in Zambian kwacha as decimal strin
 | `POST` | `/zamtel/collections` | Body `{ mark_id, payer_tpin, amount }` → `{ collection_id, status }` |
 | `POST` | `/zamtel/payouts` | Body `{ wallet_id, amount, purpose }` → `{ payout_id, status }`; `purpose` is `operating`, `vat_wallet`, `lender_repayment` |
 
-## Rules engine outputs (Kondwani)
+## Rules engine outputs (Ephraim)
 
 `quote_advance(invoice, advance_rate=0.80, fee_rate=0.025)` →
 

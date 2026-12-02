@@ -18,9 +18,23 @@ Taken from the team's [Division of Work](docs/requirements/Smart_Factor_Division
 | --- | --- | --- | --- |
 | 1. Authentication, user management and supplier | George (team leader) | `feature/auth-supplier` | Registration, login and roles, profiles, supplier dashboard, invoice submission |
 | 2. Buyer and invoice verification | Kelvin | `feature/buyer-verification` | Mock ZRA verification, buyer dashboard, invoice review, delivery confirmation |
-| 3. Financing, wallet and settlement engine | Kondwani | `feature/financing-settlement` | Financing requests, advance calculation, VAT allocation, split settlement |
-| 4. Intelligence, security and oversight | Ephraim | `feature/intelligence-oversight` | Virtual Assistant, financial intelligence, fraud monitoring, audit log, oversight dashboard |
+| 3. Financing, wallet and settlement engine | Ephraim | `feature/financing-settlement` | Financing requests, advance calculation, VAT allocation, split settlement |
+| 4. Intelligence, security and oversight | Kondwani | `feature/intelligence-oversight` | Virtual Assistant, financial intelligence, fraud monitoring, audit log, oversight dashboard |
 | 5. Quality assurance | Rhoda | `test/qa` | Tests every feature, records defects, verifies fixes, end-to-end testing |
+
+## Branch guide
+
+| Branch | Owner | What goes here | Start with |
+| --- | --- | --- | --- |
+| `main` | George (team leader) | Demo-ready releases only. Only the team leader merges into it. | — |
+| `develop` | George (team leader) | Integration branch. All module pull requests target it. | — |
+| `feature/auth-supplier` | **George** | App skeleton (folders, theme, navigation, role switching), registration, OTP + PIN login, roles and profiles, supplier dashboard, invoice submission and QR capture | App skeleton and login first; every other module builds on them |
+| `feature/buyer-verification` | **Kelvin** | Mock ZRA VSDC service (`/vsdc`), invoice verification, buyer dashboard, invoice review, delivery confirmation, buyer payment commitment | Mock `/vsdc` service and sample invoices |
+| `feature/financing-settlement` | **Ephraim** | Rules engine (advance, fee, VAT set-aside, Day-60 split), mock lender (`/lender`) and Zamtel Money (`/zamtel`) services, wallets, settlement, reconciliation, credit-note recalculation | Rules engine with unit tests for the worked example |
+| `feature/intelligence-oversight` | **Kondwani** | Hash-chained audit log, fraud rules, Virtual Assistant, Financial Intelligence, oversight dashboard | Audit log helper first, since every module calls it |
+| `test/qa` | **Rhoda** | Test plans, test data, defect log, end-to-end scenarios | Test cases for login and invoice verification |
+
+Branch names describe the module, not the person, so they stay the same if work is reassigned.
 
 ## How work reaches `main`
 
