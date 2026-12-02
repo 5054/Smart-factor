@@ -1,0 +1,115 @@
+# Mentions the right team members when a pull request is opened, merged or closed.
+# Who is who lives in .github/team.json (read from the base branch, never from the PR).
+#
+# pull_request_target runs with the base branch's code, so it works for PRs from
+# any branch. This workflow never checks out or runs code from the pull request.
+name: PR notifications
+
+on:
+  pull_request_target:
+    types: [opened, reopened, ready_for_review, closed]
+
+permissions:
+  contents: read
+  pull-requests: write
+  issues: write
+
+jobs:
+  notify:
+    runs-on: ubuntu-latest
+    if: github.event.action == 'closed' || github.event.pull_request.draft == false
+    steps:
+      - uses: actions/github-script@v7
+        with:
+          script: |
+            const pr = context.payload.pull_request;
+            const action = context.payload.action;
+            const { owner, repo } = context.repo;
+
+            let team;
+            try {
+              const { data } = await github.rest.repos.getContent({
+                owner, repo, path: '.github/team.json', ref: pr.base.ref,
+              });
+              team = JSON.parse(Buffer.from(data.content, 'base64').toString('utf8'));
+            } catch (e) {
+              core.warning(`Could not read .github/team.json on ${pr.base.ref}: ${e.message}`);
+              return;
+            }
+
+            const author = pr.user.login.toLowerCase();
+            const handle = (key) => (team.members[key]?.github || '').toLowerCase();
+            const mention = (key) => {
+              const m = team.members[key];
+              if (!m) return key;
+              return m.github ? `@${m.github}` : `${m.name} _(GitHub handle not set in .github/team.json)_`;
+            };
+            const mentionAll = (keys, exclude = []) =>
+              [...new Set(keys)].filter((k) => !exclude.includes(handle(k)) || !handle(k)).map(mention).join(' ');
+
+            const branch = pr.head.ref;
+            const module = team.modules.find((m) =>
+              m.branch_prefixes.some((p) => branch === p || branch.startsWith(p + '/') || branch.startsWith(p + '-')));
+            const moduleLine = module
+              ? `**Module:** ${module.name} (owner ${mention(module.owner)})`
+              : `**Module:** none matched branch \`${branch}\`. Use a module branch name from the README.`;
+
+            const files = await github.paginate(github.rest.pulls.listFiles, {
+              owner, repo, pull_number: pr.number, per_page: 100,
+            });
+            const sharedChanged = files.some((f) =>
+              team.shared_paths.some((p) => f.filename === p || f.filename.startsWith(p)));
+            const moduleOwners = team.modules.map((m) => m.owner).filter((k) => k !== team.qa);
+
+            let body;
+            if (action === 'closed' && pr.merged) {
+              const merger = (pr.merged_by?.login || '').toLowerCase();
+              body = [
+                `### ✅ Merged into \`${pr.base.ref}\``,
+                `**#${pr.number} ${pr.title}** by @${pr.user.login}, merged by @${pr.merged_by?.login}.`,
+                moduleLine,
+                '',
+                `${mentionAll(Object.keys(team.members), [merger])}: \`${pr.base.ref}\` has changed. Bring it into your branch before you continue:`,
+                '```bash',
+                `git fetch origin && git checkout <your-branch> && git merge origin/${pr.base.ref}`,
+                '```',
+                `${mention(team.qa)}: please run a regression check on \`${pr.base.ref}\`.`,
+              ].join('\n');
+            } else if (action === 'closed') {
+              body = [
+                `### Closed without merging`,
+                `**#${pr.number} ${pr.title}** was closed by @${context.actor}.`,
+                `FYI ${mentionAll([module?.owner, team.leader].filter(Boolean), [context.actor.toLowerCase()])}`,
+              ].join('\n');
+            } else {
+              const lines = [
+                `### 📬 Pull request ready for review`,
+                `**Branch:** \`${branch}\` → \`${pr.base.ref}\` · **Author:** @${pr.user.login}`,
+                moduleLine,
+                '',
+                `- **Review and approval:** ${mention(team.leader)}`,
+                `- **Testing:** ${mention(team.qa)}, please test this change against its acceptance criteria before it is merged.`,
+              ];
+              if (handle(team.leader) === author) {
+                lines.push(`- The author is the team leader. GitHub does not allow approving your own PR, so another member must review it.`);
+              }
+              if (module && handle(module.owner) !== author && module.owner !== team.qa) {
+                lines.push(`- **Module owner:** ${mention(module.owner)}`);
+              }
+              if (sharedChanged) {
+                lines.push(`- **Shared contract or requirements changed**, so every module owner must review: ${mentionAll(moduleOwners, [author])}`);
+              }
+              body = lines.join('\n');
+
+              const reviewers = [team.leader, team.qa]
+                .map(handle).filter((h) => h && h !== author);
+              if (reviewers.length) {
+                try {
+                  await github.rest.pulls.requestReviewers({ owner, repo, pull_number: pr.number, reviewers });
+                } catch (e) {
+                  core.warning(`Could not request reviewers ${reviewers.join(', ')}: ${e.message}`);
+                }
+              }
+            }
+
+            await github.rest.issues.createComment({ owner, repo, issue_number: pr.number, body });

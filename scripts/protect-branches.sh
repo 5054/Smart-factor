@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Applies branch protection to main and develop.
+# Applies branch protection to main. Module branches merge into main by PR.
 # Usage: scripts/protect-branches.sh <owner>/<repo>
 # Needs the GitHub CLI (gh) logged in as the repo admin.
 set -euo pipefail
@@ -28,32 +28,15 @@ gh api -X PUT "repos/$REPO/branches/main/protection" --input - <<'JSON'
 }
 JSON
 
-# develop: integration branch. PR + 1 approval, no force pushes, no deletion.
-gh api -X PUT "repos/$REPO/branches/develop/protection" --input - <<'JSON'
-{
-  "required_status_checks": null,
-  "enforce_admins": false,
-  "required_pull_request_reviews": {
-    "required_approving_review_count": 1,
-    "dismiss_stale_reviews": true,
-    "require_code_owner_reviews": true
-  },
-  "restrictions": null,
-  "required_linear_history": false,
-  "allow_force_pushes": false,
-  "allow_deletions": false,
-  "required_conversation_resolution": true
-}
-JSON
-
-# Repo-level hygiene: delete merged branches, squash merges only,
+# Repo-level hygiene: keep module branches after merge (they are long-lived),
+# squash merges only,
 # secret scanning + push protection where the plan allows it.
 gh api -X PATCH "repos/$REPO" \
-  -F delete_branch_on_merge=true \
+  -F delete_branch_on_merge=false \
   -F allow_squash_merge=true -F allow_merge_commit=false -F allow_rebase_merge=false >/dev/null
 gh api -X PATCH "repos/$REPO" --input - >/dev/null <<'JSON' || echo "note: secret scanning not available on this plan/visibility"
 {"security_and_analysis":{"secret_scanning":{"status":"enabled"},"secret_scanning_push_protection":{"status":"enabled"}}}
 JSON
 gh api -X PUT "repos/$REPO/vulnerability-alerts" >/dev/null || true
 
-echo "Protection applied to main and develop on $REPO"
+echo "Protection applied to main on $REPO"

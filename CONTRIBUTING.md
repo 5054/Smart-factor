@@ -2,12 +2,11 @@
 
 ## Rules everyone follows
 
-- **Never push directly to `main` or `develop`.** Both are protected; pushes will be rejected.
-- Work on your assigned branch (see README). Need a new branch? Name it `feature/<short-name>`, or `fix/<short-name>` and branch from `develop`.
-- Dev 3 and Dev 4 start UI work only after `feature/app-scaffold` is merged into `develop`, then merge `develop` into their branch.
-- Changes to `docs/api-contract.md` need review from both Dev 1 and Dev 2.
+- **Never push directly to `main`.** It is protected; pushes will be rejected.
+- Work on your own module branch (see the README). For a bug fix, branch from `main` as `fix/<module>-<short-name>`.
+- Every change reaches `main` through a pull request. It is merged only after the team leader approves it and Rhoda has tested it.
+- Changes to `docs/api-contract.md` or `docs/requirements/` need review from every module owner; the PR bot mentions them automatically.
 - No video files in Git; share recordings through the team Google Drive folder.
-- Every change reaches `develop` through a pull request that the leader approves.
 - Keep pull requests small (one screen, one endpoint or one rule at a time).
 - Resolve every review comment before merge.
 
@@ -29,15 +28,17 @@ chore: bump dependencies
 - [ ] Tests pass (rules engine changes must include tests)
 - [ ] No secrets, API keys, `.env` files or real taxpayer data committed
 - [ ] Simulated screens show the "SIMULATION" badge
-- [ ] Branch is up to date with `develop`
+- [ ] Branch is up to date with `main`
 
 ## Daily routine
 
 ```bash
-git checkout develop && git pull
 git checkout feature/<your-branch>
-git merge develop          # keep your branch current
+git fetch origin
+git merge origin/main      # keep your branch current, especially after the bot announces a merge
 # ...work...
 git add -A && git commit -m "feat: ..."
 git push
 ```
+
+When a feature is ready, open a pull request from your branch into `main`. The PR bot mentions the reviewers and tester for you.

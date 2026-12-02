@@ -1,0 +1,39 @@
+{
+  "leader": "george",
+  "qa": "rhoda",
+  "members": {
+    "george": { "name": "George", "github": "5054" },
+    "kelvin": { "name": "Kelvin", "github": "kel-coder" },
+    "kondwani": { "name": "Kondwani", "github": "kondwani97" },
+    "ephraim": { "name": "Ephraim", "github": "" },
+    "rhoda": { "name": "Rhoda", "github": "" }
+  },
+  "modules": [
+    {
+      "name": "1. Authentication, user management & supplier",
+      "owner": "george",
+      "branch_prefixes": ["feature/auth-supplier", "fix/auth-supplier"]
+    },
+    {
+      "name": "2. Buyer & invoice verification",
+      "owner": "kelvin",
+      "branch_prefixes": ["feature/buyer-verification", "fix/buyer-verification"]
+    },
+    {
+      "name": "3. Financing, wallet & settlement engine",
+      "owner": "kondwani",
+      "branch_prefixes": ["feature/financing-settlement", "fix/financing-settlement"]
+    },
+    {
+      "name": "4. Intelligence, security & oversight",
+      "owner": "ephraim",
+      "branch_prefixes": ["feature/intelligence-oversight", "fix/intelligence-oversight"]
+    },
+    {
+      "name": "5. Quality assurance",
+      "owner": "rhoda",
+      "branch_prefixes": ["test/qa", "fix/qa"]
+    }
+  ],
+  "shared_paths": ["docs/api-contract.md", "docs/requirements/"]
+}
