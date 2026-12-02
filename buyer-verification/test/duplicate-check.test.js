@@ -77,7 +77,7 @@ test('the store refuses a second verified record for the same Mark ID (race guar
   const loser = store.add(createVerificationRecord({
     markId: 'ZRA-MK-000123', checks: [checkDuplicate('ZRA-MK-000123', store)], id: 'second-rejected',
   }));
-  assert.equal(loser.outcome, OUTCOMES.REJECTED);
+  assert.equal(loser.outcome, OUTCOMES.VERIFICATION_FAILED);
   assert.equal(loser.reason_code, 'DUPLICATE_MARK_ID');
   assert.equal(store.verifiedRecord('ZRA-MK-000123').verification_id, 'first');
 });
@@ -89,7 +89,7 @@ test('a duplicate rejection is itself kept in the history', () => {
     markId: 'ZRA-MK-000123', checks: [checkDuplicate('ZRA-MK-000123', store)], id: 'dup',
   }));
   assert.deepEqual(store.history('ZRA-MK-000123').map((r) => [r.verification_id, r.outcome]),
-    [['first', OUTCOMES.VERIFIED], ['dup', OUTCOMES.REJECTED]]);
+    [['first', OUTCOMES.VERIFIED], ['dup', OUTCOMES.VERIFICATION_FAILED]]);
   assert.equal(store.latest('ZRA-MK-000123').verification_id, 'dup');
   assert.equal(store.verifiedRecord('ZRA-MK-000123').verification_id, 'first');
 });

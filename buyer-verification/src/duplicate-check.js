@@ -1,5 +1,5 @@
 // FR-C-006: reject a Mark ID that is already registered in Smart-Factor, so one invoice cannot be financed twice.
-// "Registered" means it has a verified record. Pending and rejected attempts do not count, so a supplier
+// "Registered" means it has a verified record. Pending and failed attempts do not count, so a supplier
 // can retry after an outage or a typo.
 //
 // Run this before the VSDC lookup. The store refuses a second verified record as well, which covers

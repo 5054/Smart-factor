@@ -6,11 +6,10 @@
 import { randomUUID } from 'node:crypto';
 import { normalizeMarkId } from './mark-id.js';
 
-// Pending the team leader's decision on invoice status values (issue #5, point 7).
-// Keep these in one place so renaming them is a one-line change.
+// Invoice status values agreed in issue #5 (point 7). While an attempt is pending, the invoice stays `submitted`.
 export const OUTCOMES = Object.freeze({
   VERIFIED: 'verified',
-  REJECTED: 'rejected', // a check failed for good: reject the invoice (FR-C-004, FR-C-005, FR-C-006)
+  VERIFICATION_FAILED: 'verification_failed', // a check failed for good: reject the invoice (FR-C-004, FR-C-005, FR-C-006)
   PENDING: 'pending', // a service was down or slow: try again, never assume success (IR-A-006)
 });
 
@@ -44,7 +43,7 @@ export function createVerificationRecord({ markId, checks, invoice = null, actor
 
   const failed = checks.find((c) => c.passed === false);
   const waiting = checks.find((c) => c.passed === null);
-  const outcome = failed ? OUTCOMES.REJECTED : waiting ? OUTCOMES.PENDING : OUTCOMES.VERIFIED;
+  const outcome = failed ? OUTCOMES.VERIFICATION_FAILED : waiting ? OUTCOMES.PENDING : OUTCOMES.VERIFIED;
   const deciding = failed ?? waiting;
 
   return deepFreeze(structuredClone({

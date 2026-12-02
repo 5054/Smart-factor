@@ -4,7 +4,7 @@
 
 export const MISMATCH_CHECK = 'details_match';
 
-// Fields the supplier enters, pending the team leader's decision (issue #5, point 4).
+// Fields the supplier enters, agreed in issue #5 (point 4) and docs/api-contract.md ("Invoice submission").
 // Changing what is compared means editing this list; the comparisons below already support all four.
 export const MISMATCH_FIELDS = Object.freeze(['buyer_tpin', 'gross_amount']);
 

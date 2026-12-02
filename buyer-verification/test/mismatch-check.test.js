@@ -103,7 +103,7 @@ test('a mismatch rejects the verification record', () => {
     checks: [checkFromVsdc('invoice_lookup', lookup), checkMismatch({ ...RIGHT, gross_amount: '120000.00' }, zra)],
     invoice: zra,
   });
-  assert.equal(record.outcome, OUTCOMES.REJECTED);
+  assert.equal(record.outcome, OUTCOMES.VERIFICATION_FAILED);
   assert.equal(record.reason_code, 'DETAILS_MISMATCH');
   assert.equal(record.invoice, null);
 });

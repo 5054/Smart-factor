@@ -64,15 +64,15 @@ test('the record keeps the raw source response for each check (FR-C-007)', async
   assert.match(check.source.url, /\/vsdc\/invoices\/ZRA-MK-000123$/);
 });
 
-test('unknown Mark ID and failed signature give rejected records with the reason', async () => {
+test('unknown Mark ID and failed signature give verification_failed records with the reason', async () => {
   const unknown = await lookup('ZRA-MK-999999');
-  assert.equal(unknown.outcome, OUTCOMES.REJECTED);
+  assert.equal(unknown.outcome, OUTCOMES.VERIFICATION_FAILED);
   assert.equal(unknown.reason_code, 'INVOICE_NOT_FOUND');
   assert.equal(unknown.invoice, null);
   assert.equal(unknown.checks[0].source.http_status, 404);
 
   const badSignature = await lookup('ZRA-MK-000129');
-  assert.equal(badSignature.outcome, OUTCOMES.REJECTED);
+  assert.equal(badSignature.outcome, OUTCOMES.VERIFICATION_FAILED);
   assert.equal(badSignature.reason_code, 'SIGNATURE_INVALID');
 });
 
@@ -99,7 +99,7 @@ test('a failed check outweighs a pending one, and the first failure is the reaso
     ],
     invoice: { mark_id: 'ZRA-MK-000123', gross_amount: '116000.00' },
   });
-  assert.equal(record.outcome, OUTCOMES.REJECTED);
+  assert.equal(record.outcome, OUTCOMES.VERIFICATION_FAILED);
   assert.equal(record.reason_code, 'DUPLICATE_MARK_ID');
   assert.equal(record.reason_message, 'Already registered');
   assert.equal(record.invoice, null);

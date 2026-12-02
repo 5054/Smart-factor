@@ -69,14 +69,14 @@ const record = store.add(createVerificationRecord({
   invoice: lookup.ok ? lookup.data : null,
   actor: userId,
 }));
-// record.outcome: 'verified' | 'rejected' | 'pending'
+// record.outcome: 'verified' | 'verification_failed' | 'pending'
 ```
 
 | Field | Notes |
 | --- | --- |
 | `verification_id` | UUID |
 | `mark_id` | |
-| `outcome` | `rejected` if any check failed, else `pending` if any service did not answer, else `verified` |
+| `outcome` | `verification_failed` if any check failed, else `pending` if any service did not answer, else `verified` |
 | `reason_code`, `reason_message` | From the first failed check (or the first pending one); `null` when verified |
 | `invoice` | ZRA invoice fields, only when `verified`; otherwise `null` |
 | `simulation` | `true` when any source was the mock |
@@ -86,18 +86,18 @@ const record = store.add(createVerificationRecord({
 
 Records are frozen when built. A retry creates a new record, so `store.history(markId)` shows every attempt and `store.latest(markId)` the current one. The store is in memory until the team picks a database.
 
-Outcome names are provisional until the team leader decides the status values (issue #5, point 7); they live in `OUTCOMES`. The tamper-evident audit log (hash chain, FR-M-004) belongs to module 4; verification will send it an event once that interface is agreed.
+`verified` and `verification_failed` are the invoice statuses agreed in issue #5 (point 7); while an attempt is `pending`, the invoice stays `submitted`. The names live in `OUTCOMES`. The tamper-evident audit log (hash chain, FR-M-004) belongs to module 4; verification will send it an event once that interface is agreed.
 
 ## Duplicate Mark ID check (`src/duplicate-check.js`)
 
-FR-C-006: one invoice can only be registered once, so it cannot be financed twice. A Mark ID is registered when it has a `verified` record. Pending and rejected attempts do not count, so a supplier can retry after an outage or a typo.
+FR-C-006: one invoice can only be registered once, so it cannot be financed twice. A Mark ID is registered when it has a `verified` record. Pending and failed attempts do not count, so a supplier can retry after an outage or a typo.
 
 ```js
 import { checkDuplicate } from './src/duplicate-check.js';
 
 const duplicate = checkDuplicate(markId, store);
 if (!duplicate.passed) {
-  store.add(createVerificationRecord({ markId, checks: [duplicate], actor: userId })); // rejected, DUPLICATE_MARK_ID
+  store.add(createVerificationRecord({ markId, checks: [duplicate], actor: userId })); // verification_failed, DUPLICATE_MARK_ID
 } else {
   // ...VSDC lookup, then store.add(...) as above
 }
@@ -121,7 +121,7 @@ if (lookup.ok) checks.push(checkMismatch({ buyer_tpin, gross_amount }, lookup.da
 store.add(createVerificationRecord({ markId, checks, invoice: lookup.ok ? lookup.data : null, actor: userId }));
 ```
 
-The compared fields are in `MISMATCH_FIELDS`: buyer TPIN and total amount, as suggested in issue #5 point 4 and pending the team leader's decision. VAT amount and invoice date are supported too; add them to the list to switch them on.
+The compared fields are in `MISMATCH_FIELDS`: buyer TPIN and total amount, as agreed in issue #5 point 4 and the contract's "Invoice submission" section. VAT amount and invoice date are supported too; add them to the list to switch them on.
 
 | Code | Meaning |
 | --- | --- |
