@@ -130,3 +130,27 @@ The compared fields are in `MISMATCH_FIELDS`: buyer TPIN and total amount, as ag
 
 - Amounts are compared in cents, so `116000`, `116000.0` and `116000.00` all match. Commas and negative amounts are refused.
 - The message names the fields that differ but never the ZRA values, so it cannot be used to look them up.
+
+## Buyer TPIN check (`src/buyer-check.js`)
+
+FR-B-003: only the buyer named on the invoice can act on it. Run it before every buyer action (review, delivery confirmation, dispute, commitment).
+
+```js
+import { checkBuyerTpin } from './src/buyer-check.js';
+
+// account comes from module 1's signed-in session: { user_id, business_tpin }
+const check = checkBuyerTpin({ markId, account, store });
+if (!check.passed) {
+  // refuse the action; show check.message
+}
+```
+
+| Code | Meaning |
+| --- | --- |
+| `INVOICE_NOT_VERIFIED` | No verified record for this Mark ID (unknown, pending or rejected): nobody can approve it |
+| `BUYER_TPIN_MISMATCH` | The account's business is not the invoice's buyer (this includes the supplier) |
+| `INVALID_INPUT` | The account has no `user_id` or no 10-digit business TPIN |
+
+- The buyer TPIN comes from the verified ZRA record, never from what the supplier typed.
+- Messages never name the real buyer, because the account may belong to another business (NFR-A-004).
+- The account's role and business approval (FR-B-002) are module 1's job; this check only compares TPINs.
