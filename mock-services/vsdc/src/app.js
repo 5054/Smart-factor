@@ -45,6 +45,16 @@ export function createApp({ data = {}, slowMs = 3000 } = {}) {
       },
     },
     {
+      // Sign-up: "Kafue Demo Supplies Ltd — is this you?" and supplier/buyer role.
+      pattern: /^\/vsdc\/taxpayers\/([^/]+)$/,
+      handle: ([tpin]) => {
+        const taxpayer = taxpayerByTpin.get(tpin);
+        if (!taxpayer) return notFound('TAXPAYER_NOT_FOUND', `No taxpayer with TPIN ${tpin}`);
+        const { name, role, compliant } = taxpayer;
+        return ok({ tpin, name, role, compliant });
+      },
+    },
+    {
       pattern: /^\/vsdc\/taxpayers\/([^/]+)\/compliance$/,
       handle: ([tpin]) => {
         const taxpayer = taxpayerByTpin.get(tpin);
