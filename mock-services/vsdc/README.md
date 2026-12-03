@@ -22,6 +22,7 @@ From [`docs/api-contract.md`](../../docs/api-contract.md):
 | --- | --- | --- |
 | `GET` | `/vsdc/invoices/{mark_id}` | Invoice object, `404 INVOICE_NOT_FOUND`, or `422 SIGNATURE_INVALID` |
 | `GET` | `/vsdc/invoices/{mark_id}/credit-notes` | List of credit notes (empty list if none), or `404` if the invoice is unknown |
+| `GET` | `/vsdc/taxpayers/{tpin}` | `{ "tpin", "name", "role", "compliant" }` for the sign-up TPIN check, or `404 TAXPAYER_NOT_FOUND` |
 | `GET` | `/vsdc/taxpayers/{tpin}/compliance` | `{ "tpin", "compliant" }`, or `404 TAXPAYER_NOT_FOUND` |
 | `GET` | `/health` | `{ "status": "ok" }` |
 
