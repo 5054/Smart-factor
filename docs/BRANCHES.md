@@ -1,6 +1,6 @@
-# Branch structure (proposed)
+# Branch structure
 
-> **Status: proposal by Ephraim, awaiting the team leader's approval.** Until George approves it, the current branch guide in the [README](../README.md#branch-guide) still applies. Nothing on GitHub has been renamed or deleted.
+> **Status: in use.** Proposed by Ephraim. `frontend` and `backend` have been created from the existing branches (see [Where existing work moved](#where-existing-work-moved)). The old `develop`, `feature/*` and `test/qa` branches are kept until the team leader confirms they can be deleted.
 
 ## The idea
 
@@ -48,28 +48,26 @@ Examples:
 
 `main`, `frontend` and `backend` are protected: no direct pushes, every merge needs approval.
 
-## Where existing work moves
+## Where existing work moved
 
-| Today | Moves to |
-| --- | --- |
-| `feature/auth-supplier` (Flutter app, login screens) | `frontend` |
-| `develop` + `feature/buyer-verification` (mock ZRA service) | `backend` |
-| `feature/financing-settlement` (rules engine money arithmetic) | `backend` |
-| `feature/intelligence-oversight` | `backend` / `frontend` (no code yet) |
-| `test/qa` | Test plans live in `docs/testing/` on `main` (no code yet) |
-| `docs/assign-owners` | Delete: already merged into `main` |
+| Old branch | Now in | Status |
+| --- | --- | --- |
+| `feature/auth-supplier` (Flutter app, login screens) | `frontend` | Merged |
+| `develop` + `feature/buyer-verification` (mock ZRA service) | `backend` | Merged |
+| `feature/financing-settlement` (rules engine money arithmetic) | `backend` | Merged |
+| `feature/intelligence-oversight` | `backend` / `frontend` | No code; nothing to move |
+| `test/qa` | Test plans in `docs/testing/` on `main` | No code; nothing to move |
+| `docs/assign-owners` | `main` | Already merged (#4) |
 
-Old branches are deleted **only after** their work is merged into `frontend` or `backend`, so nothing is lost.
+`frontend` starts from `main` + `feature/auth-supplier`. `backend` starts from `develop` + `feature/financing-settlement` + `main`. Old branches are deleted **only after** the team leader confirms, so nothing is lost.
 
 ## Docs and tests
 
 - **Docs** (`docs/`, README): pull request straight into `main`, approved by the team leader.
 - **Tests** live next to the code they test: Flutter tests in `frontend`, rules-engine and mock-service tests in `backend`.
 
-## Files to update once approved
+## Still to do on GitHub (repo admin)
 
-- `README.md`: branch guide and "How work reaches `main`"
-- `CONTRIBUTING.md`: target branches in the rules and the daily routine
-- `.github/pull_request_template.md`: "Target branch is `develop`" checklist item
-- `scripts/protect-branches.sh`: protect `frontend` and `backend` instead of `develop`
-- GitHub default branch, if it changes
+- Run `scripts/protect-branches.sh 5054/Smart-factor` to protect `frontend` and `backend` and drop the `develop` rule.
+- Delete the old branches listed above once the team leader confirms.
+- The default branch stays `main`.
