@@ -31,6 +31,14 @@ All services are **simulations**. Amounts are in Zambian kwacha as decimal strin
 | Buyer decision | `pending` · `confirmed` · `disputed` · `clarification_requested` |
 | Commitment | `none` · `committed` |
 
+### User roles
+
+| Field | Values |
+| --- | --- |
+| `role` | `supplier` · `buyer` · `zamtel_admin` · `zra_admin` |
+
+Carried in every session token. See [roles-and-auth.md](roles-and-auth.md).
+
 ### Invoice submission
 
 The supplier enters the **Mark ID**, the **buyer TPIN** and the **gross amount**. Verification compares the buyer TPIN and gross amount with the VSDC record; any difference is a mismatch (FR-C-005, FR-I-002). All other invoice values come from the VSDC record.

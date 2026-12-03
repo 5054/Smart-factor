@@ -11,7 +11,7 @@ The **team leader (George, @5054)** decides scope, branch structure, workflow, t
 
 - **Never push directly to `main`, `frontend` or `backend`.** All three are protected.
 - App work (`mobile/`): branch from `frontend` as `frontend/<task>`, and open the pull request into **`frontend`**.
-- Server work (`rules-engine/`, `mock-services/`, Supabase): branch from `backend` as `backend/<task>`, and open the pull request into **`backend`**.
+- Server work (`rules-engine/`, `mock-services/`, database, auth API): branch from `backend` as `backend/<task>`, and open the pull request into **`backend`**.
 - Only the team leader merges `frontend` and `backend` into `main`. Docs-only pull requests go straight into `main`.
 - A pull request is merged after the team leader approves it and Rhoda has tested it.
 - Bug fixes use the same pattern, e.g. `backend/fix-tpin-check` or `frontend/fix-otp-timer`.

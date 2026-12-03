@@ -6,15 +6,29 @@
 
 | Flow | Module owner | Reviewer | Status |
 | --- | --- | --- | --- |
-| [Sign-up and login](#sign-up-supplier) | George | Ephraim | Drafted — awaiting George |
+| [Sign-up and login](#sign-up-supplier) | George (screens) + Ephraim (database and auth API) | Ephraim | Drafted — awaiting George |
 | [Add an invoice](#2-add-an-invoice) | George | George | To review |
 | [Buyer confirms](#3-buyer-confirms) | Kelvin | Kelvin | To review |
 | [Request financing → split settlement](#4-request-financing) | Ephraim | Ephraim | To review |
 | [Side flows](#side-flows-when-things-go-wrong) | Kondwani (fraud) + owners | Kondwani | To review |
+| [Admin flows](#admin-flows) | Kondwani (dashboards) + Ephraim (accounts) | Kondwani | To review |
 | [Helper flows](#helper-flows-should-have) | Kondwani | Kondwani | To review |
 | [Test scenarios for every flow](#testing) | Rhoda | Rhoda | To review |
 
 When you review a flow, check: are the steps right, is anything missing, and is it simple enough for a demo? Then update its status.
+
+## Users
+
+Four roles use the system (details in [roles-and-auth.md](roles-and-auth.md)):
+
+| Role | Main flows |
+| --- | --- |
+| **Supplier** | Sign-up, add an invoice, request financing, track wallets and settlement |
+| **Buyer** | Buyer confirms, pays on the due date |
+| **Zamtel-Admin** | Manage accounts, monitor payments and settlement, release held payouts |
+| **ZRA-Admin** | Oversight: verification, VAT remittance, credit-note and risk reviews, audit log |
+
+The lender and the ZRA VSDC are simulated services, not users.
 
 ## Sign-up (supplier)
 
@@ -22,11 +36,11 @@ Goal: a supplier is signed up in about a minute. Details only the lender needs (
 
 | Step | Screen | User enters | What happens |
 | --- | --- | --- | --- |
-| 1 | Email | Email address | Supabase emails a 6-digit code. **Real and free.** |
+| 1 | Email | Email address | Our auth API emails a 6-digit code over SMTP. **Real and free.** |
 | 2 | Email code | The code from the email | Email is verified. |
 | 3 | Phone number | Mobile number, e.g. `0977123456` | An SMS code is sent through the **Africa's Talking sandbox**. **SIMULATION:** it appears in the Africa's Talking online simulator, not on the user's phone. |
 | 4 | Business | TPIN | The app checks the TPIN with the mock ZRA service and shows the registered business name: *"Kafue Demo Supplies Ltd — is this you?"* The user taps **Yes**. |
-| 5 | PIN | A 4-digit PIN | The PIN is stored hashed in Supabase. **It is never sent anywhere.** |
+| 5 | PIN | A 4-digit PIN | The PIN is stored hashed in PostgreSQL. **It is never sent anywhere.** |
 | — | Done | — | Account is **Verified** if ZRA confirms the TPIN is compliant, otherwise **Pending review**. Only verified suppliers can request financing. |
 
 On the phone-number screen the app shows:
@@ -42,7 +56,9 @@ On the phone-number screen the app shows:
 
 1. Phone number or email
 2. PIN
-3. In.
+3. In. The auth API issues a session carrying the user's role (Supplier, Buyer, Zamtel-Admin or ZRA-Admin), and the app opens that role's home screen.
+
+Zamtel-Admin and ZRA-Admin accounts are created in the database (seeded), never through sign-up. They log in with email and PIN.
 
 ## Asked later: first financing request
 
@@ -54,7 +70,7 @@ On the phone-number screen the app shows:
 
 ## Why SMS is simulated
 
-ZRA will test the app themselves, so a code must really arrive: that is the email code. Live SMS through Africa's Talking costs money per message, so the SMS step uses the free sandbox for the prototype. Going live later means switching to a paid Africa's Talking account (via Supabase's Send SMS Hook); the app itself doesn't change.
+ZRA will test the app themselves, so a code must really arrive: that is the email code. Live SMS through Africa's Talking costs money per message, so the SMS step uses the free sandbox for the prototype. Going live later means switching to a paid Africa's Talking account (our auth API calls Africa's Talking directly); the app itself doesn't change.
 
 FR-A-003 allows this: *"phone-based OTP and a secure PIN **or another approved authentication method**."*
 
@@ -175,13 +191,28 @@ Totals always add up to the invoice (K116,000). Any mismatch is flagged.
 | Rejected invoice | Unknown Mark ID, bad signature, mismatch, duplicate | Clear reason shown; nothing moves forward | George / Kelvin |
 | Buyer disputes | Goods not delivered or wrong | Invoice marked **disputed**; financing blocked | Kelvin |
 | Double financing | Supplier tries to finance the same invoice twice | Blocked | Ephraim |
-| Credit note after financing | Supplier issues a credit note in ZRA after the advance | **Frozen**, amounts **recalculated**, everyone **alerted**, a reviewer decides. Not blocked. | Ephraim + Kondwani |
-| Wallet change | Payout wallet changed just before settlement | Payout **held** until the supplier re-verifies | Kondwani |
-| Unusually large invoice | Far above the supplier's usual invoices | Flagged for a person to review, not rejected | Kondwani |
+| Credit note after financing | Supplier issues a credit note in ZRA after the advance | **Frozen**, amounts **recalculated**, everyone **alerted**, the **ZRA-Admin** reviews and decides. Not blocked. | Ephraim + Kondwani |
+| Wallet change | Payout wallet changed just before settlement | Payout **held** until the supplier re-verifies; the **Zamtel-Admin** releases it | Kondwani |
+| Unusually large invoice | Far above the supplier's usual invoices | Flagged for the **ZRA-Admin** to review, not rejected | Kondwani |
 | Buyer pays late | Due date passes | Marked **overdue**; reminders sent | Ephraim |
 | Service down | Mock ZRA, lender or Zamtel unavailable | Shows **pending** or **failed**, never success | Each owner |
 
 Every one of these is written to the audit log.
+
+---
+
+# Admin flows
+
+| Flow | Role | What happens | Owner |
+| --- | --- | --- | --- |
+| Manage accounts | Zamtel-Admin | Creates buyer accounts; suspends, reactivates or deactivates an account with a reason. Logged. | Ephraim (auth API) + Kondwani (screen) |
+| Payments dashboard | Zamtel-Admin | Wallets, collections, payouts and settlements; held payouts, overdue invoices and failed payments to act on | Kondwani (screen) + Ephraim (data) |
+| Release a held payout | Zamtel-Admin | After the supplier re-verifies a changed wallet, the admin releases the payout. Logged. | Kondwani |
+| Oversight dashboard | ZRA-Admin | Verified invoices, supplier compliance, VAT set aside and remitted, flags raised | Kondwani |
+| Review a flag | ZRA-Admin | Opens a frozen invoice, large-invoice flag or failed business verification, records the outcome. Logged. | Kondwani |
+| Audit log | Zamtel-Admin, ZRA-Admin | Reads the hash-chained history and checks the chain is unbroken | Kondwani |
+
+Admins never edit invoices, change amounts or move money by hand.
 
 ---
 
@@ -193,7 +224,6 @@ Every one of these is written to the audit log.
 | --- | --- | --- |
 | Virtual Assistant | Supplier, buyer | Explains statuses, answers questions, points to the right screen. Never approves, pays or decides tax. Says so when it can't answer. |
 | Business health dashboard | Supplier | Outstanding invoices, expected payments, VAT set aside, simple cash-flow hints labelled **estimates** |
-| Oversight dashboard | ZRA, admin, risk officer | Totals, flags raised, audit history |
 
 ---
 
@@ -215,6 +245,7 @@ Each flow above needs at least one test scenario. Minimum set from the requireme
 - Assistant refuses to approve, pay or decide tax
 - Dashboards labelled as estimates
 - Every simulated screen shows **SIMULATION**
+- Each role sees only its own screens and data; Supplier and Buyer cannot open admin screens
 
 # Build order (hackathon)
 

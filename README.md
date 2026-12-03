@@ -16,10 +16,11 @@ Taken from the team's [Division of Work](docs/requirements/Smart_Factor_Division
 
 | Module | Owner | Covers |
 | --- | --- | --- |
-| 1. Authentication, user management and supplier | George (team leader) | Registration, login and roles, profiles, supplier dashboard, invoice submission |
+| 1. Authentication, user management and supplier | George (team leader) | Sign-up and login screens, profiles, supplier dashboard, invoice submission |
 | 2. Buyer and invoice verification | Kelvin | Mock ZRA verification, buyer dashboard, invoice review, delivery confirmation |
 | 3. Financing, wallet and settlement engine | Ephraim | Financing requests, advance calculation, VAT allocation, split settlement |
-| 4. Intelligence, security and oversight | Kondwani | Virtual Assistant, financial intelligence, fraud monitoring, audit log, oversight dashboard |
+| Database and authentication | Ephraim | PostgreSQL schema, migrations and seed data; auth API (email/SMS codes, hashed PINs, sessions, the four roles) |
+| 4. Intelligence, security and oversight | Kondwani | Virtual Assistant, financial intelligence, fraud monitoring, audit log, ZRA-Admin and Zamtel-Admin dashboards |
 | 5. Quality assurance | Rhoda | Tests every feature, records defects, verifies fixes, end-to-end testing |
 
 ## Branch guide
@@ -30,7 +31,7 @@ Three long-lived branches. Full details in [docs/BRANCHES.md](docs/BRANCHES.md).
 | --- | --- | --- |
 | `main` | Deployed, working app only. The version ZRA and the judges see. | Team leader merges only |
 | `frontend` | The Flutter app (`mobile/`): every screen, for every module | George, Kelvin, Ephraim, Kondwani (their screens) |
-| `backend` | `rules-engine/`, `mock-services/` (ZRA VSDC, lender, Zamtel Money), Supabase (database, auth, Edge Functions, SMS hook), audit log | Kelvin, Ephraim, Kondwani |
+| `backend` | `rules-engine/`, `mock-services/` (ZRA VSDC, lender, Zamtel Money), PostgreSQL (database), auth API, audit log | Kelvin, Ephraim, Kondwani |
 
 ## How work reaches `main`
 
@@ -51,6 +52,19 @@ Docs (`docs/`, README) go by pull request straight into `main`, approved by the 
 
 `main`, `frontend` and `backend` are protected: direct pushes are rejected and every merge needs the team leader's approval.
 
+## Users and roles
+
+The system has **four roles**. Full details, permissions and the login design are in [docs/roles-and-auth.md](docs/roles-and-auth.md).
+
+| Role | Who | Main tasks |
+| --- | --- | --- |
+| **Supplier** | VAT-registered SME | Signs up, adds Smart Invoices, requests financing, tracks wallets and settlement |
+| **Buyer** | Corporate buyer | Reviews invoices, confirms delivery and commits to pay, or disputes or asks a question |
+| **Zamtel-Admin** | Zamtel Money operations | Manages user accounts, wallets, collections, payouts and settlement; releases held payouts |
+| **ZRA-Admin** | ZRA oversight | Views invoice verification and tax compliance, tracks VAT remittance, reviews credit-note and risk flags, reads the audit log |
+
+The lender and the ZRA VSDC are simulated **services**, not users: nobody logs in as them.
+
 ## Requirements and reference documents
 
 Read these before building. Each has a Markdown copy for reading on GitHub and the original Word file in [`docs/requirements/docx/`](docs/requirements/docx/).
@@ -63,10 +77,11 @@ Read these before building. Each has a Markdown copy for reading on GitHub and t
 | [Concept Brief](docs/requirements/ZRA_Zamtel_Smart_Factor_Concept_Brief_Final_With_Findings_and_AI_Assistant.md) | Original pitch, Virtual Assistant and Financial Intelligence concepts |
 | [Concept and Technical Documentation](docs/ZRA_Zamtel_Smart_Factor_Documentation.docx) | Research, legal framework, worked money flow, fraud rules, risks |
 | [API contract (draft)](docs/api-contract.md) | Shared JSON fields, mock endpoints, rules-engine outputs, audit event format |
+| [Roles and authentication](docs/roles-and-auth.md) | The four roles, what each can do, and the PostgreSQL login design |
 | [User flows (proposed)](docs/flows.md) | Every screen-by-screen flow, with who reviews each one |
 | [Branch structure](docs/BRANCHES.md) | `frontend` / `backend` / `main` branches and where old work moved |
 
-**If documents disagree,** the Requirements Specification wins, then the Feature Dependencies document. Anything still unclear goes to the team leader.
+**If documents disagree,** [Roles and authentication](docs/roles-and-auth.md) wins on roles and the database/login stack. Otherwise the Requirements Specification wins, then the Feature Dependencies document. Anything still unclear goes to the team leader.
 
 The concept brief's original model is replaced on these points:
 
@@ -112,6 +127,6 @@ The team leader confirms each of these before parallel coding starts. Propose op
 
 ## Technology baseline (proposed)
 
-Flutter (Dart) app · Supabase (PostgreSQL, phone OTP, Row Level Security) · Node.js mock services for `/vsdc`, `/zamtel`, `/lender` · SHA-256 hash-chained audit log. To be confirmed by the team leader before development.
+Flutter (Dart) app · PostgreSQL database with our own Node.js auth API (email and SMS codes, hashed PINs, role-based sessions), built by Ephraim · Node.js mock services for `/vsdc`, `/zamtel`, `/lender` · SHA-256 hash-chained audit log. Supabase is no longer used.
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for workflow rules and [SECURITY.md](SECURITY.md) for security practice.

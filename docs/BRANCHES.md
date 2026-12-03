@@ -16,7 +16,7 @@ backend ───┘
 | --- | --- | --- |
 | `main` | Deployed, working app only. The version ZRA and the judges see. | Team leader merges only |
 | `frontend` | The Flutter app (`mobile/`): every screen, for every module | George, Kelvin, Ephraim, Kondwani (their screens) |
-| `backend` | `rules-engine/`, `mock-services/` (ZRA VSDC, lender, Zamtel Money), Supabase (database, auth, Edge Functions, SMS hook), audit log | Kelvin, Ephraim, Kondwani |
+| `backend` | `rules-engine/`, `mock-services/` (ZRA VSDC, lender, Zamtel Money), PostgreSQL (database), auth API, audit log | Kelvin, Ephraim, Kondwani |
 
 ## How work reaches `main`
 
