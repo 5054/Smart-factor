@@ -78,6 +78,7 @@ Read these before building. Each has a Markdown copy for reading on GitHub and t
 | [Concept and Technical Documentation](docs/ZRA_Zamtel_Smart_Factor_Documentation.docx) | Research, legal framework, worked money flow, fraud rules, risks |
 | [API contract (draft)](docs/api-contract.md) | Shared JSON fields, mock endpoints, rules-engine outputs, audit event format |
 | [Roles and authentication](docs/roles-and-auth.md) | The four roles, what each can do, and the PostgreSQL login design |
+| [Financing design (for review)](docs/financing-design.md) | Database tables, mock lender/Zamtel APIs and the settlement calculation with its tests |
 | [User flows (proposed)](docs/flows.md) | Every screen-by-screen flow, with who reviews each one |
 | [Sequence diagrams (proposed)](docs/sequence-diagrams.md) | One diagram per flow: who calls whom, in order |
 | [Branch structure](docs/BRANCHES.md) | `frontend` / `backend` / `main` branches and where old work moved |
