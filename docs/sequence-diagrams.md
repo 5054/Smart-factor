@@ -14,7 +14,8 @@ One diagram per flow in [flows.md](flows.md). GitHub draws them automatically. T
 | Rules engine | Every money amount, eligibility check and state change (`rules-engine/`) | Ephraim |
 | Database | PostgreSQL | Ephraim |
 | Mock VSDC | **SIMULATION** of ZRA's Smart Invoice system | Kelvin |
-| Mock Zamtel | **SIMULATION** of Zamtel Money: lending, escrow, wallets, collections and payouts. Zamtel is the lender in the MVP | Ephraim |
+| Mock Lender | **SIMULATION** of the licensed lender. Never shown to users | Ephraim |
+| Mock Zamtel | **SIMULATION** of Zamtel Money: escrow (collection account), wallets and payouts | Ephraim |
 | AT Sandbox | Africa's Talking sandbox: **simulated** SMS | Ephraim |
 | SMTP | Email server: **real** email codes | Ephraim |
 | Audit log | Hash-chained audit events | Kondwani |
@@ -214,28 +215,29 @@ sequenceDiagram
     end
 ```
 
-## 6. Zamtel decides and pays (Flow 5)
+## 6. Lender decides and Zamtel pays (Flow 5)
 
 ```mermaid
 sequenceDiagram
     autonumber
     participant API as Backend API
     participant RE as Rules engine
-    actor ZA as Zamtel-Admin
+    participant Lender as Mock Lender
     participant Zamtel as Mock Zamtel
     participant DB as Database
     participant Audit as Audit log
+    participant ZA as Zamtel-Admin app
     participant App as Supplier app
 
     API->>DB: state = pending_lender_decision
     API-)ZA: New request in the lending queue
-    ZA->>API: Decision on the request
+    API->>Lender: POST /lender/advances {request_id, mark_id, requested_advance, interest_rate}
     alt approved
+        Lender-->>API: approved, advance_id, approved_amount, interest
         API->>RE: transition(pending_lender_decision, approved)
         API->>DB: state = approved (not paid yet)
-        API->>Zamtel: POST /zamtel/advances {mark_id, advance_rate}
-        API->>Zamtel: POST /zamtel/payouts operating 64,000 (ref A)
-        API->>Zamtel: POST /zamtel/payouts vat_wallet 16,000 (ref B)
+        API->>Zamtel: POST /zamtel/payouts lender funds to operating 64,000 (ref A)
+        API->>Zamtel: POST /zamtel/payouts lender funds to VAT wallet 16,000 (ref B)
         alt both payouts confirmed
             Zamtel-->>API: confirmed (ref A, ref B)
             API->>RE: transition(approved, advance_disbursed)
@@ -247,10 +249,19 @@ sequenceDiagram
             API->>DB: state = failed
             API-->>App: Failed, nothing paid (never "success")
         end
-    else rejected
-        API->>DB: state = rejected
-        API->>Audit: financing_rejected
-        API-->>App: Zamtel declined: reason
+    else referred
+        Lender-->>API: referred
+        API->>DB: state = referred
+        API-->>App: Under review
+    else declined
+        Lender-->>API: declined + reason
+        API->>DB: state = declined
+        API->>Audit: financing_declined
+        API-->>App: Not approved: reason (the lender is not named)
+    else lender down
+        Lender--xAPI: no answer
+        API->>DB: state = failed
+        API-->>App: Failed, nothing paid (never "success")
     end
 ```
 
@@ -307,10 +318,10 @@ sequenceDiagram
     else new reference
         API->>DB: Store R1 (unique), state = payment_received
         API->>RE: recordBuyerPayment(ledger, R1, 116,000)
-        RE-->>API: legs: Zamtel 81,600 · supplier 34,400
+        RE-->>API: legs: lender 81,600 · supplier 34,400
         API->>DB: Save legs (pending), state = settlement_processing
-        API->>Zamtel: Release from escrow: Zamtel repayment 81,600 (leg R1:zamtel)
-        API->>Zamtel: Release from escrow: supplier 34,400 (leg R1:supplier)
+        API->>Zamtel: Release from escrow: lender repayment 81,600 (leg R1:lender_repayment)
+        API->>Zamtel: Release from escrow: supplier 34,400 (leg R1:supplier_residual)
         Zamtel-->>API: Leg results
         API->>RE: updateLeg + settlementStatus
         alt all legs confirmed and reconcile passes
@@ -323,7 +334,7 @@ sequenceDiagram
     end
 ```
 
-Part payment: Zamtel is repaid first, and the supplier gets anything above K81,600. Until then the money stays in escrow.
+Part payment: the lender is repaid first, and the supplier gets anything above K81,600. Until then the money stays in escrow.
 
 ## 9. Track and reconcile (Flow 8)
 
@@ -376,10 +387,10 @@ sequenceDiagram
             Job->>DB: state = overdue, block further financing
             Job->>Audit: financing_overdue
             Job-)App: Your buyer hasn't paid yet
-            Job-)Admin: Overdue, flagged for Zamtel lending
+            Job-)Admin: Overdue, flagged in the lending queue
         end
     end
-    Note over Job,DB: No automatic supplier debit and no penalties. Recourse is Zamtel's decision (DEC-03).
+    Note over Job,DB: No automatic supplier debit and no penalties. Recourse is the lender's decision (DEC-03).
 ```
 
 ## Credit note after financing
@@ -406,7 +417,7 @@ sequenceDiagram
     Job-)ZRA: Review needed
     ZRA->>DB: Record decision and agreed adjustment
     ZRA->>Audit: review_resolved
-    Note over Job,DB: Money already paid is never reversed automatically. Recovery follows Zamtel's agreed rules.
+    Note over Job,DB: Money already paid is never reversed automatically. Recovery follows the lender's agreed rules.
 ```
 
 ## Payout wallet changed before settlement

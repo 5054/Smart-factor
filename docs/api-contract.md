@@ -65,7 +65,7 @@ Every service and mock returns errors in this format, with an HTTP status that m
 
 `code` is a stable `UPPER_SNAKE_CASE` value that code can rely on; `message` is for people and may change.
 
-## Mock service endpoints (`/vsdc`: Kelvin · `/zamtel`: Ephraim)
+## Mock service endpoints (`/vsdc`: Kelvin · `/lender`, `/zamtel`: Ephraim)
 
 Every mock response carries the header `X-Simulation` naming the mock (e.g. `X-Simulation: ZRA-VSDC-MOCK`, BR-12). Test scenarios are triggered by fixed sample IDs per scenario, plus the request header `X-Mock-Scenario: unavailable | slow` for outage tests; each mock lists its scenarios in its README.
 
@@ -74,9 +74,10 @@ Every mock response carries the header `X-Simulation` naming the mock (e.g. `X-S
 | `GET` | `/vsdc/invoices/{mark_id}` | Invoice object (without `status`); `404 INVOICE_NOT_FOUND` if unknown; `422 SIGNATURE_INVALID` if the signature check fails (FR-C-004) |
 | `GET` | `/vsdc/invoices/{mark_id}/credit-notes` | List of credit notes; `404 INVOICE_NOT_FOUND` if the invoice is unknown |
 | `GET` | `/vsdc/taxpayers/{tpin}/compliance` | `{ "tpin", "compliant": true/false }`; `404 TAXPAYER_NOT_FOUND` if unknown |
-| `POST` | `/zamtel/advances` | Zamtel lending (Zamtel is the lender in the MVP). Body `{ mark_id, advance_rate }` → `{ advance_id, advance_amount, interest_amount, status }` |
+| `POST` | `/lender/advances` | The licensed lender (never shown to users). Body and response in [financing-design.md](financing-design.md#licensed-lender-lender-ephraim-mock); `decision` is `approved`, `declined` or `referred` |
+| `GET` | `/lender/advances/{advance_id}` | Current decision, for `referred` requests |
 | `POST` | `/zamtel/collections` | Buyer payment into the Zamtel escrow account. Body `{ mark_id, payer_tpin, amount }` → `{ collection_id, status }` |
-| `POST` | `/zamtel/payouts` | Body `{ wallet_id, amount, purpose }` → `{ payout_id, status }`; `purpose` is `operating`, `vat_wallet`, `zamtel_repayment`. Settlement payouts are released from escrow |
+| `POST` | `/zamtel/payouts` | Body `{ wallet_id, amount, purpose }` → `{ payout_id, status }`; `purpose` is `advance_operating`, `advance_vat`, `lender_repayment`, `supplier_residual`, `vat_payment`. Settlement payouts are released from the escrow (collection) account; full shape in [financing-design.md](financing-design.md#zamtel-money-zamtel-ephraim-mock) |
 
 ## Rules engine outputs (Ephraim)
 
@@ -92,7 +93,7 @@ Every mock response carries the header `X-Simulation` naming the mock (e.g. `X-S
 }
 ```
 
-`settle(invoice, advance)` → `{ "to_zamtel": "81600.00", "to_supplier": "34400.00" }`
+`settle(invoice, advance)` → `{ "to_lender": "81600.00", "to_supplier": "34400.00" }`
 
 Interest is a flat 2% of the advance for the whole term. Financing is refused if the due date is more than 90 days away.
 

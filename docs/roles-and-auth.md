@@ -9,7 +9,7 @@
 | TD-01 | The system has **four user roles**: Supplier, Buyer, Zamtel-Admin and ZRA-Admin. The separate platform administrator, risk/compliance officer and lender users are dropped; their tasks move to the two admin roles below. |
 | TD-02 | **Supabase is removed.** The database is **PostgreSQL**, and authentication is our own **Node.js auth API** on top of it. |
 | TD-03 | **Ephraim** builds the database and authentication, in addition to Module 3. George keeps the sign-up and login *screens* in the app (Module 1). |
-| TD-04 | **Zamtel is the lender in the MVP.** Zamtel advances the money to the supplier and is repaid with **2% interest**: a flat charge on the advance for the whole term, which is **at most 90 days**. The Zamtel-Admin approves or rejects each request. This is a simulation for the concept; a live service needs a BoZ-licensed lender, so a licensed partner would take this role in production. |
+| TD-04 | **A licensed lender funds the advance, behind the scenes.** A BoZ-licensed lender (a mock service in the prototype) funds the advance from its own money, makes the credit decision (`approved`, `declined`, `referred`) and is repaid with **2% interest**: a flat charge on the advance for a term of **at most 90 days**. Users never see the lender; they deal only with Smart-Factor and Zamtel, and no screen calls Smart-Factor or Zamtel the lender. The Zamtel-Admin runs the lending queue. See [financing-design.md](financing-design.md). |
 | TD-05 | **Zamtel is the escrow between the buyer and the supplier.** On the due date the buyer pays into a Zamtel escrow account, and the rules engine releases the split from it: Zamtel's repayment first, then the supplier's balance. The Zamtel-Admin manages the escrow. |
 | TD-06 | **The ZRA-Admin manages VAT, TPINs and supplier compliance.** A supplier the ZRA-Admin marks non-compliant can't request new financing. |
 
@@ -22,7 +22,7 @@
 | Zamtel-Admin | `zamtel_admin` | Zamtel Money operations staff | Seeded in the database; never self sign-up |
 | ZRA-Admin | `zra_admin` | ZRA oversight officer | Seeded in the database; never self sign-up |
 
-The ZRA VSDC and Zamtel Money's lending, escrow and payment systems are simulated **services** the backend calls. They are not users and have no login.
+The ZRA VSDC, the licensed lender and Zamtel Money's escrow and payment systems are simulated **services** the backend calls. They are not users and have no login.
 
 ### What each role does
 
@@ -38,8 +38,8 @@ The ZRA VSDC and Zamtel Money's lending, escrow and payment systems are simulate
 - Pays on the due date into the Zamtel escrow account (simulated).
 
 **Zamtel-Admin**: lending, escrow and payments
-- **Lending:** approves or rejects each financing request in the lending queue. Zamtel advances 80% of the net amount at 2% interest, for a term of at most 90 days (simulated).
-- **Escrow:** manages the Zamtel escrow account between buyer and supplier. Sees each buyer payment arrive and the split released: Zamtel's repayment (advance + 2%) first, then the supplier's balance. Acts on failed legs and part payments.
+- **Lending queue:** follows every financing request from submission to the lender's decision (`approved`, `declined`, `referred`) and disbursement. The lender, unseen by users, advances 80% of the net amount at 2% interest, for a term of at most 90 days (simulated).
+- **Escrow:** manages the Zamtel escrow account between buyer and supplier. Sees each buyer payment arrive and the split released: the lender's repayment (advance + 2%) first, then the supplier's balance. Acts on failed legs and part payments.
 - Manages accounts: creates buyer accounts, and suspends, reactivates or deactivates accounts with a recorded reason (FR-A-007).
 - Monitors wallets, collections, payouts and split settlement.
 - Reviews **held payouts** after a wallet change and releases them once the supplier re-verifies (FR-I-008).
@@ -53,7 +53,7 @@ The ZRA VSDC and Zamtel Money's lending, escrow and payment systems are simulate
 - Reviews **failed business verification** (FR-B-005), **credit notes after financing** (frozen invoices) and **unusually large invoices** flagged by the fraud rules, and records the outcome.
 - Reads the oversight dashboard and the full audit log, including the hash-chain check.
 
-Both admin roles can read the audit log. Neither can edit invoices or type in amounts: money moves only through the rules engine. The Zamtel-Admin's approvals and escrow actions trigger the rules engine.
+Both admin roles can read the audit log. Neither can edit invoices or type in amounts: money moves only through the rules engine. The Zamtel-Admin's escrow actions trigger the rules engine; credit decisions come from the lender.
 
 ### Who sees what
 
@@ -62,7 +62,7 @@ Both admin roles can read the audit log. Neither can edit invoices or type in am
 | Own business profile | Read/edit | Read/edit | Read all | Read all, set TPIN and compliance status |
 | Invoices | Own | Where it is the buyer | Read all | Read all |
 | Buyer decisions and commitments | Own invoices | Own | Read all | Read all |
-| Financing offers and advances | Own | No | Approve or reject | Read all |
+| Financing offers and advances | Own | No | Lending queue: track, follow up referred | Read all |
 | Escrow account | No | Own payments | Manage | Read |
 | Wallets and payouts | Own | Own payments | Read all, release holds | VAT wallets and VAT paid |
 | Fraud/risk flags | No | No | Payment flags | All flags |

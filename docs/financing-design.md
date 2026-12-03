@@ -1,6 +1,6 @@
 # Financing design: tables, mock APIs and settlement
 
-> **Status: design for review. No code yet.** Covers the invoice-financing flow: invoice → ZRA verification → buyer commitment → financing request → lender decision → disbursement → collection → split settlement → reconciliation. Screens are built only after this is confirmed.
+> **Status: confirmed by Kelvin on 4 December 2026; awaiting the team leader's merge into `main`.** Covers the invoice-financing flow: invoice → ZRA verification → buyer commitment → financing request → lender decision → disbursement → collection → split settlement → reconciliation. Screens can now be built against it.
 >
 > **Database owner: Ephraim** (TD-03). Module 3 (financing, wallets, settlement) is also Ephraim's; the `/vsdc` mock is Kelvin's.
 
@@ -15,16 +15,16 @@
 | **Buyer** | Confirms delivery, commits to pay on the due date, pays into the Zamtel collection account | Yes |
 | **ZRA-Admin** | VAT, TPINs and supplier compliance | Yes |
 
-**Wording rule:** no screen, message or code comment calls Smart-Factor or Zamtel the lender. The supplier sees "Get paid early", "advance" and "charge", with the money arriving in their Zamtel Money wallet.
+**Wording rule:** no screen, message or code comment calls Smart-Factor or Zamtel the lender. The supplier sees "Get paid early", "advance" and "interest", with the money arriving in their Zamtel Money wallet.
 
-> This updates **TD-04** in [roles-and-auth.md](roles-and-auth.md), which said Zamtel lends. Zamtel stays the escrow (TD-05), and the 2% and 90-day terms stay. TD-04 needs rewording once this design is confirmed.
+> This is **TD-04** in [roles-and-auth.md](roles-and-auth.md). Zamtel is the escrow (TD-05).
 
 ## 2. Terms (configurable, never hard-coded)
 
 | Term | Value in the example | Stored as |
 | --- | --- | --- |
 | Advance rate | 80% of the **net** amount | `advance_rate_bp` = 8000 (basis points) |
-| Charge | Flat **2%** of the advance for the whole term | `charge_rate_bp` = 200 |
+| Interest | Flat **2%** of the advance for the whole term | `interest_rate_bp` = 200 |
 | Maximum term | 90 days from disbursement to the buyer's due date | `max_term_days` = 90 |
 
 The lender may approve a different amount or terms. The lender's figures then replace the indicative offer, recalculated by the same rules-engine function.
@@ -38,12 +38,12 @@ K116,000 invoice (K100,000 net + K16,000 VAT), 60-day terms.
 | Day 1 advance (80% of net), funded by the lender | K80,000 | |
 | → VAT set-aside | K16,000 | Supplier's restricted VAT wallet |
 | → Operating | K64,000 | Supplier's operating wallet |
-| Charge (2% of K80,000) | K1,600 | Lender, at settlement |
+| Interest (2% of K80,000) | K1,600 | Lender, at settlement |
 | Day 60: buyer pays into the Zamtel collection account | K116,000 | |
-| → Lender repayment (principal + charge) | K81,600 | Lender account |
+| → Lender repayment (principal + interest) | K81,600 | Lender account |
 | → Supplier residual | K34,400 | Supplier's operating wallet |
 
-Checks: 64,000 + 16,000 = 80,000 · 81,600 + 34,400 = 116,000 · supplier 98,400 + VAT 16,000 + charge 1,600 = 116,000.
+Checks: 64,000 + 16,000 = 80,000 · 81,600 + 34,400 = 116,000 · supplier 98,400 + VAT 16,000 + interest 1,600 = 116,000.
 
 The VAT is set aside **from the Day 1 advance** so it's ready before the 18th; waiting for Day 60 would miss the VAT deadline. The VAT wallet is never paid straight to ZRA and is never shown as the final VAT liability. See open question **Q2** for the alternative.
 
@@ -91,8 +91,8 @@ All money is **integer ngwee** (`bigint`, K1 = 100 ngwee). JSON at the API edges
 | `id` | uuid PK | |
 | `invoice_id` | uuid FK | **Partial unique index** on `invoice_id` where `state not in ('declined','failed','cancelled')`: the database refuses double financing |
 | `supplier_business_id` | uuid FK | |
-| `advance_rate_bp`, `charge_rate_bp`, `max_term_days` | int | Snapshot of the terms used |
-| `advance_ngwee`, `charge_ngwee`, `vat_setaside_ngwee`, `operating_ngwee`, `repayment_ngwee` | bigint | From the rules engine. Recalculated if the lender approves different figures |
+| `advance_rate_bp`, `interest_rate_bp`, `max_term_days` | int | Snapshot of the terms used |
+| `advance_ngwee`, `interest_ngwee`, `vat_setaside_ngwee`, `operating_ngwee`, `repayment_ngwee` | bigint | From the rules engine. Recalculated if the lender approves different figures |
 | `due_date` | date | From the buyer commitment; must be ≤ `max_term_days` after the request |
 | `state` | enum | See section 5 |
 | `consent_id` | uuid FK | Consent to share the invoice with the lender |
@@ -206,7 +206,7 @@ All three mocks follow the contract: decimal-string amounts, ISO dates, the shar
   "request_id": "fr_7f3c", "mark_id": "ZRA-MK-000123",
   "supplier_tpin": "1000000001", "buyer_tpin": "1000000002",
   "invoice_total": "116000.00", "buyer_committed": true, "due_date": "2027-01-31",
-  "requested_advance": "80000.00", "charge_rate": "0.02",
+  "requested_advance": "80000.00", "interest_rate": "0.02",
   "platform_checks": { "vsdc_verified": true, "fraud_flags": [] }
 }
 ```
@@ -216,7 +216,7 @@ All three mocks follow the contract: decimal-string amounts, ISO dates, the shar
 ```json
 {
   "advance_id": "LND-ADV-0001", "decision": "approved",
-  "approved_amount": "80000.00", "charge_amount": "1600.00", "repayment_amount": "81600.00",
+  "approved_amount": "80000.00", "interest_amount": "1600.00", "repayment_amount": "81600.00",
   "due_date": "2027-01-31", "reason": null, "decided_at": "2026-12-03T09:14:00Z"
 }
 ```
@@ -255,20 +255,19 @@ Callbacks from Zamtel to our backend at `POST /callbacks/zamtel`:
 
 `GET /zamtel/wallets/{wallet}/balance` → `{ "wallet": "...", "balance": "64000.00" }`
 
-> This brings back `/lender/advances`. The contract currently says `/zamtel/advances` (from TD-04) and needs changing back if this design is confirmed.
 
 ## 7. Settlement calculation (rules engine)
 
 One module, `rules-engine/`, used by every service. No other code calculates money. Inputs and outputs are integer ngwee. Decimal strings are converted only at the API edge. Floats are rejected. Rates are basis points. Rounding is half-up to the ngwee, using the existing `applyRate` in `money.js`.
 
 ```text
-quoteAdvance(invoice{net, vat, total}, terms{advanceRateBp, chargeRateBp, maxTermDays}, today, dueDate)
-  -> { advance, charge, vatSetAside, operating, repayment }
+quoteAdvance(invoice{net, vat, total}, terms{advanceRateBp, interestRateBp, maxTermDays}, today, dueDate)
+  -> { advance, interest, vatSetAside, operating, repayment }
      advance     = round(net * advanceRateBp / 10000)
-     charge      = round(advance * chargeRateBp / 10000)
+     interest    = round(advance * interestRateBp / 10000)
      vatSetAside = min(vat, advance)
      operating   = advance - vatSetAside
-     repayment   = advance + charge
+     repayment   = advance + interest
   errors: TERM_TOO_LONG (dueDate - today > maxTermDays), INVALID_AMOUNT, INVALID_RATE
 
 settle(quote, collected)
@@ -281,17 +280,17 @@ reconcile(invoice, quote, legs, collected)
   -> { balanced: true } | { balanced: false, mismatches: [...] }
      sum(legs) == collected
      operating + vatSetAside == advance
-     fully paid: supplierTotal + vatSetAside + charge == invoiceTotal
+     fully paid: supplierTotal + vatSetAside + interest == invoiceTotal
 ```
 
 ### Unit tests to write
 
 | # | Case | Expected |
 | --- | --- | --- |
-| 1 | Worked example: net 10,000,000 · VAT 1,600,000 · 80% · 2% · 60 days | advance 8,000,000 · charge 160,000 · VAT 1,600,000 · operating 6,400,000 · repayment 8,160,000 |
+| 1 | Worked example: net 10,000,000 · VAT 1,600,000 · 80% · 2% · 60 days | advance 8,000,000 · interest 160,000 · VAT 1,600,000 · operating 6,400,000 · repayment 8,160,000 |
 | 2 | Settle the worked example with 11,600,000 collected | lender 8,160,000 · supplier 3,440,000 · outstanding 0; 8,160,000 + 3,440,000 = 11,600,000 |
 | 3 | Reconcile the worked example | balanced; 9,840,000 + 1,600,000 + 160,000 = 11,600,000 |
-| 4 | Rounding: net 3,333,333 ngwee at 80% | advance 2,666,666 (half-up); charge 53,333 |
+| 4 | Rounding: net 3,333,333 ngwee at 80% | advance 2,666,666 (half-up); interest 53,333 |
 | 5 | Exact half: a value ending in .5 ngwee | rounds up, the same way every time |
 | 6 | Part payment: 5,000,000 collected | lender 5,000,000 · supplier 0 · outstanding 6,600,000 |
 | 7 | Payment covers the repayment exactly: 8,160,000 | lender 8,160,000 · supplier 0 |
@@ -302,7 +301,7 @@ reconcile(invoice, quote, legs, collected)
 | 12 | Due date exactly 90 days away | allowed |
 | 13 | Float or decimal-string input to the core function | `INVALID_AMOUNT` |
 | 14 | Negative or zero net, rate < 0 or > 10000 bp | `INVALID_AMOUNT` / `INVALID_RATE` |
-| 15 | Terms passed in, not constants: 75% and 3% | advance 7,500,000 · charge 225,000 |
+| 15 | Terms passed in, not constants: 75% and 3% | advance 7,500,000 · interest 225,000 |
 | 16 | Lender approves less (7,000,000) | quote recalculated from the approved amount |
 | 17 | Legs don't add up (a tampered leg) | reconcile returns `LEGS_NOT_EQUAL_COLLECTED` |
 | 18 | Credit note after the advance (K10,000 + K1,600 on the K69,600 example in flows.md) | exposure recalculated; freeze recommended, not a block |
@@ -315,13 +314,13 @@ Service-level tests, outside the pure function:
 - A wallet changed within the hold window leads to the payout being held until step-up verification.
 - Eligibility refuses an invoice that is unverified, disputed, not committed, already financed or past 90 days, or a supplier that is non-compliant.
 
-## 8. Open questions
+## 8. Decisions (confirmed 4 December 2026)
 
-| # | Question | Assumed in this design |
+| # | Question | Decision |
 | --- | --- | --- |
-| Q1 | Users never see the lender. Should the offer screen still carry a small "funded by a licensed financing partner" disclosure in the terms? Consumer-protection rules usually require the lender to be named on the loan terms. | Yes, one line in the terms, not a screen |
-| Q2 | VAT set-aside from the **Day 1 advance** (this design: lender 81,600 · supplier 34,400 at settlement) or from the **buyer's payment on Day 60** (the alternative brief: lender 82,000 · VAT 16,000 · supplier 18,000 with a 2.5% fee)? | Day 1, so the VAT is there before the 18th |
-| Q3 | 2% flat charge (our decision) or 2.5% (the alternative brief)? | 2%, configurable |
-| Q4 | The alternative brief uses upper-case statuses and `REPAID`; flows.md uses lower-case snake_case. | Lower-case snake_case, as in the contract |
-| Q5 | The alternative brief names Supabase. TD-02 removed it. | PostgreSQL + our own auth API |
+| Q1 | Users never see the lender. Does the offer still name it? | One line in the offer's terms: "Funded by a licensed financing partner." No lender screen or login |
+| Q2 | VAT set-aside from the Day 1 advance or from the buyer's payment on Day 60? | **Day 1 advance**, so the VAT is there before the 18th: lender K81,600 · supplier K34,400 at settlement |
+| Q3 | 2% or 2.5%? | **2% flat interest** on the advance, up to 90 days, configurable |
+| Q4 | Status naming | Lower-case snake_case, as in the contract and flows.md |
+| Q5 | Supabase or PostgreSQL? | **PostgreSQL** with our own auth API (TD-02) |
 | Q6 | Who follows up a `referred` request? | The lender decides; the supplier sees **Under review**; the Zamtel-Admin sees it in the lending queue |

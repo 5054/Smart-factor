@@ -90,7 +90,7 @@ The core transaction, in order. Each step needs the one before it.
 
 Worked example used in every flow: K116,000 invoice (K100,000 net + K16,000 VAT), 60-day terms, 80% advance, 2% interest. Demo values only.
 
-> **Zamtel is the lender and the escrow in the MVP.** Zamtel advances the money to the supplier and gets it back with **2% interest**, for a term of **at most 90 days**. The buyer pays into a **Zamtel escrow account**, and the split is released from there. The **Zamtel-Admin** manages the lending and the escrow. Wherever this document says "lender", it means Zamtel. This is a simulation: a live service needs a BoZ-licensed lender, so a licensed partner would take this role in production.
+> **Who lends.** A **BoZ-licensed lender** funds the advance from its own money, makes the credit decision and is repaid with **2% interest**, for a term of **at most 90 days**. Users never see the lender: suppliers and buyers deal only with **Smart-Factor** and **Zamtel**. Zamtel is the payment rail and the **escrow**: the buyer pays into a Zamtel collection (escrow) account, and the split is released from there. The **Zamtel-Admin** runs the lending queue and the escrow. No screen calls Smart-Factor or Zamtel the lender. In the prototype the lender is a mock service. Full design: [financing-design.md](financing-design.md).
 
 ## 2. Add an invoice
 
@@ -124,7 +124,7 @@ The app blocks the confirmation if the buyer's TPIN doesn't match the invoice's 
 
 1. On a confirmed invoice, the supplier taps **Get paid early**.
 2. The rules engine checks eligibility: invoice **verified**, buyer **confirmed and committed**, invoice **not already financed**, not disputed, frozen or overdue, due date **no more than 90 days** away, supplier **compliant** (set by the ZRA-Admin). If not eligible, the supplier sees the reason.
-3. First time only: enter the Zamtel Money wallet number and accept consent to share the invoice with Zamtel (see "Asked later" above).
+3. First time only: enter the Zamtel Money wallet number and accept consent to share the invoice with the financing partner (see "Asked later" above).
 4. The app shows the offer, calculated by the rules engine:
 
    | | |
@@ -132,24 +132,25 @@ The app blocks the confirmation if the buyer's TPIN doesn't match the invoice's 
    | Advance today (80% of K100,000 net) | K80,000 |
    | → To your restricted VAT wallet | K16,000 |
    | → To your operating wallet | K64,000 |
-   | Zamtel interest (2% of the advance, paid at settlement) | K1,600 |
-   | Repaid to Zamtel from the buyer's payment (K80,000 principal + K1,600 interest) | K81,600 |
+   | Interest (2% of the advance, paid at settlement) | K1,600 |
+   | Repaid from the buyer's payment (K80,000 principal + K1,600 interest) | K81,600 |
    | Paid to you when the buyer pays | K34,400 |
 
 5. Supplier taps **Accept** or **Decline**. Accepting moves the financing to **Requested**.
 
 The 80%, the 2% interest and the 90-day maximum are configurable terms, not fixed values (BR-05). The 2% is a flat charge for the whole term (up to 90 days), not a monthly rate.
 
-## 5. Zamtel decides and pays
+## 5. Lender decides and Zamtel pays
 
-**Owner:** Ephraim (Module 3) · Zamtel lending (labelled **SIMULATION**)
+**Owner:** Ephraim (Module 3) · mock lender and mock Zamtel (labelled **SIMULATION**)
 
-1. The request appears in the **Zamtel-Admin**'s lending queue → **Pending lender decision**.
-2. The Zamtel-Admin decides:
+1. Smart-Factor sends the request to the licensed lender (mock) → **Pending lender decision**. It also appears in the **Zamtel-Admin**'s lending queue. The supplier never sees the lender.
+2. The lender decides:
    - **Approved** → the advance is booked. Approval is *not* payment yet.
-   - **Rejected** → the supplier sees the reason. Nothing moves.
-   - **Failed** (Zamtel service down or error) → shown as failed, never as success. The Zamtel-Admin sees it.
-3. Mock Zamtel pays out → **Advance disbursed**: K64,000 into the operating wallet, K16,000 into the VAT wallet. Each movement has its own transaction reference.
+   - **Declined** → the supplier sees the reason. Nothing moves.
+   - **Referred** → the lender reviews it by hand; the supplier sees **Under review**.
+   - **Failed** (service down or error) → shown as failed, never as success. The Zamtel-Admin sees it.
+3. The lender's funds are paid out through mock Zamtel → **Advance disbursed**: K64,000 into the operating wallet, K16,000 into the VAT wallet. Each movement has its own transaction reference.
 4. Status moves to **Awaiting buyer payment**. The supplier sees both balances.
 
 ## 6. VAT set-aside
@@ -178,8 +179,8 @@ The app never shows the K16,000 as "VAT owed to ZRA". The **ZRA-Admin** manages 
 Zamtel is the escrow between the buyer and the supplier: the buyer's money lands in a **Zamtel escrow account**, not with the supplier, and leaves it only as the split below.
 
 1. Due date: the buyer pays K116,000 into the Zamtel escrow account (simulated). The payment arrives with Zamtel's **unique transaction reference** → **Payment received**.
-2. The rules engine splits it, **Zamtel's repayment first**:
-   - K81,600 → Zamtel (K80,000 principal + K1,600 interest)
+2. The rules engine splits it, **the lender's repayment first**:
+   - K81,600 → lender (K80,000 principal + K1,600 interest)
    - K34,400 → supplier
 3. Each payout is a separate **payment leg** with amount, destination, reference and status → **Settlement processing**.
 4. When both legs are confirmed by Zamtel and reconciliation passes → **Settled**.
@@ -188,7 +189,7 @@ Zamtel is the escrow between the buyer and the supplier: the buyer's money lands
 
 **Failed payouts.** If a payout leg fails, the money stays in escrow, the financing stays in **Settlement processing**, the leg is retried, and the Zamtel-Admin sees it. It is never marked settled until every leg is confirmed.
 
-**Part payment.** Zamtel is repaid first; the supplier gets anything above K81,600. The rest stays outstanding. This is a prototype assumption until DEC-03.
+**Part payment.** The lender is repaid first; the supplier gets anything above K81,600. The rest stays outstanding. This is a prototype assumption until DEC-03.
 
 ## 8. Track and reconcile
 
@@ -202,14 +203,14 @@ Final position in the example:
 | --- | ---: | --- |
 | Supplier | K98,400 | K64,000 on Day 1 + K34,400 from the buyer's payment |
 | VAT allocation | K16,000 | Reserved in the VAT wallet; the amount actually paid to ZRA follows the VAT return |
-| Zamtel principal | K80,000 | The advance, paid back |
-| Zamtel interest | K1,600 | Zamtel's **only** income (2% of the advance). The K81,600 repayment is not profit |
+| Lender principal | K80,000 | The advance, paid back |
+| Lender interest | K1,600 | The lender's **only** income (2% of the advance). The K81,600 repayment is not profit |
 
-The buyer's K116,000 = supplier K98,400 + VAT allocation K16,000 + Zamtel interest K1,600. Zamtel's K80,000 principal went out on Day 1 and came back on Day 60.
+The buyer's K116,000 = supplier K98,400 + VAT allocation K16,000 + interest K1,600. The lender's K80,000 principal went out on Day 1 and came back on Day 60.
 
 Checks the rules engine runs on stored records:
 - Operating wallet + VAT wallet = advance (K64,000 + K16,000 = K80,000)
-- Advance + interest = Zamtel repayment (K80,000 + K1,600 = K81,600)
+- Advance + interest = lender repayment (K80,000 + K1,600 = K81,600)
 - Payout legs = buyer payment (K81,600 + K34,400 = K116,000)
 - Supplier total + VAT allocation + interest = invoice (K98,400 + K16,000 + K1,600 = K116,000)
 
@@ -226,8 +227,9 @@ Eligible → Requested → Pending lender decision → Approved → Advance disb
 
 | Exception | When |
 | --- | --- |
-| **Rejected** | The Zamtel-Admin says no |
-| **Failed** | Zamtel disbursement fails |
+| **Declined** | The lender says no |
+| **Referred** | The lender is reviewing by hand; the supplier sees **Under review** |
+| **Failed** | Disbursement through Zamtel fails |
 | **Overdue** | Due date passes without full payment |
 | **On hold** | Frozen: credit note after financing, or payout wallet changed |
 | **Under review** | A ZRA-Admin or Zamtel-Admin is deciding |
@@ -236,14 +238,14 @@ Approval is not disbursement, and receiving the buyer's payment is not the same 
 
 ## If the buyer doesn't pay
 
-Zamtel has already advanced K80,000, so this needs a clear rule. For the prototype:
+The lender has already advanced K80,000, so this needs a clear rule. For the prototype:
 
 1. If the due date passes without full payment, the financing is marked **Overdue**.
 2. The supplier is notified and the transaction is flagged for the Zamtel-Admin.
 3. No further financing against that invoice.
 4. **No automatic debit of the supplier and no penalties** unless those rules are agreed.
 
-Who bears the loss, and whether Zamtel pursues the buyer or the supplier (recourse), is for Zamtel and partners to decide (DEC-03).
+Who bears the loss, and whether the lender pursues the buyer or the supplier (recourse), is for the lender and partners to decide (DEC-03).
 
 ## Credit note after financing
 
@@ -256,7 +258,7 @@ Money that has already moved can't be reversed as if it never happened. When a c
 5. Notify the supplier, the Zamtel-Admin and the ZRA-Admin.
 6. Record the resolution and any agreed adjustment in the audit log.
 
-The rules engine reports the numbers; how much is recovered from whom follows Zamtel's agreed rules, not an automatic assumption.
+The rules engine reports the numbers; how much is recovered from whom follows the lender's agreed rules, not an automatic assumption.
 
 ## Shared test fixture
 
@@ -274,7 +276,7 @@ The K116,000 example is one shared test file, `rules-engine/fixtures/worked-exam
 | Buyer disputes | Goods not delivered or wrong | Invoice marked **disputed**; financing blocked | Kelvin |
 | Double financing | Supplier tries to finance the same invoice twice | Blocked | Ephraim |
 | Duplicate payment notification | Zamtel reports the same buyer payment twice | Same transaction reference recognised; no second payout | Ephraim |
-| Payout fails | A Zamtel repayment or supplier payout leg fails | Stays **Settlement processing**, retried, shown to the Zamtel-Admin; never marked settled | Ephraim |
+| Payout fails | A lender repayment or supplier payout leg fails | Stays **Settlement processing**, retried, shown to the Zamtel-Admin; never marked settled | Ephraim |
 | Credit note after financing | Supplier issues a credit note in ZRA after the advance | **On hold**, exposure **recalculated**, everyone **alerted**, the **ZRA-Admin** reviews and decides. Money already paid is never reversed automatically. Not blocked. See [Credit note after financing](#credit-note-after-financing). | Ephraim + Kondwani |
 | Wallet change | Payout wallet changed just before settlement | Payout **held** until the supplier re-verifies; the **Zamtel-Admin** releases it | Kondwani |
 | Unusually large invoice | Far above the supplier's usual invoices | Flagged for the **ZRA-Admin** to review, not rejected | Kondwani |
@@ -291,7 +293,7 @@ Every one of these is written to the audit log.
 | --- | --- | --- | --- |
 | Manage accounts | Zamtel-Admin | Creates buyer accounts; suspends, reactivates or deactivates an account with a reason. Logged. | Ephraim (auth API) + Kondwani (screen) |
 | Payments dashboard | Zamtel-Admin | Advances outstanding, interest earned, escrow balance, wallets, collections, payouts and settlements; held payouts, overdue invoices and failed payments to act on | Kondwani (screen) + Ephraim (data) |
-| Approve or reject financing | Zamtel-Admin | Reviews each request in the lending queue (invoice, buyer commitment, 2% interest, term up to 90 days) and approves or rejects it with a reason. Logged. | Ephraim (data) + Kondwani (screen) |
+| Lending queue | Zamtel-Admin | Follows each request (invoice, buyer commitment, 2% interest, term up to 90 days) through the lender's decision and disbursement; follows up referred and failed requests. The lender decides, not the admin. Logged. | Ephraim (data) + Kondwani (screen) |
 | Escrow | Zamtel-Admin | Sees each buyer payment arrive in the Zamtel escrow account and the split released from it; acts on failed legs and part payments | Ephraim (data) + Kondwani (screen) |
 | Release a held payout | Zamtel-Admin | After the supplier re-verifies a changed wallet, the admin releases the payout. Logged. | Kondwani |
 | TPINs and supplier compliance | ZRA-Admin | Reviews suppliers whose TPIN check came back **Pending review**, confirms or rejects the TPIN, and sets each supplier's compliance status. A non-compliant supplier can't request new financing. Logged. | Ephraim (data) + Kondwani (screen) |
@@ -300,7 +302,7 @@ Every one of these is written to the audit log.
 | Review a flag | ZRA-Admin | Opens a frozen invoice, large-invoice flag or failed business verification, records the outcome. Logged. | Kondwani |
 | Audit log | Zamtel-Admin, ZRA-Admin | Reads the hash-chained history and checks the chain is unbroken | Kondwani |
 
-Admins never edit invoices or change amounts, and money moves only through the rules engine. The Zamtel-Admin's approvals and escrow releases trigger the rules engine; they never type in an amount.
+Admins never edit invoices or change amounts, and money moves only through the rules engine. The Zamtel-Admin's escrow actions trigger the rules engine; they never type in an amount. Credit decisions come only from the lender.
 
 ---
 
