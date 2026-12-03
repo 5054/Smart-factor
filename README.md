@@ -2,9 +2,9 @@
 
 Mobile app entry for the **Zamtel–ZRA 2026 Innovation Challenge** (ZCAS University team).
 
-Smart-Factor is buyer-confirmed invoice finance built on ZRA Smart Invoice data. A supplier scans a verified Smart Invoice, the buyer confirms delivery and commits to pay on the due date, a licensed lender advances cash on Day 1, and the VAT share goes into a ring-fenced VAT wallet so it reaches ZRA on time. On the due date the buyer's payment is split automatically between the lender and the supplier.
+Smart-Factor is buyer-confirmed invoice finance built on ZRA Smart Invoice data. A supplier scans a verified Smart Invoice, the buyer confirms delivery and commits to pay on the due date, Zamtel advances cash on Day 1 at 2% interest (a BoZ-licensed lender would take this role in production), and the VAT share goes into a ring-fenced VAT wallet so it reaches ZRA on time. On the due date the buyer pays into a Zamtel escrow account, and the payment is split automatically between Zamtel's repayment and the supplier.
 
-> **Prototype notice:** All ZRA VSDC, Zamtel Money and lender integrations in this repository are **simulations**. No real taxpayer data, money or credentials may be used. Every simulated screen shows a visible **SIMULATION** badge.
+> **Prototype notice:** All ZRA VSDC and Zamtel Money (lending, escrow and payments) integrations in this repository are **simulations**. No real taxpayer data, money or credentials may be used. Every simulated screen shows a visible **SIMULATION** badge.
 
 ## Team leadership
 
@@ -31,7 +31,7 @@ Three long-lived branches. Full details in [docs/BRANCHES.md](docs/BRANCHES.md).
 | --- | --- | --- |
 | `main` | Deployed, working app only. The version ZRA and the judges see. | Team leader merges only |
 | `frontend` | The Flutter app (`mobile/`): every screen, for every module | George, Kelvin, Ephraim, Kondwani (their screens) |
-| `backend` | `rules-engine/`, `mock-services/` (ZRA VSDC, lender, Zamtel Money), PostgreSQL (database), auth API, audit log | Kelvin, Ephraim, Kondwani |
+| `backend` | `rules-engine/`, `mock-services/` (ZRA VSDC, Zamtel Money: lending, escrow, payments), PostgreSQL (database), auth API, audit log | Kelvin, Ephraim, Kondwani |
 
 ## How work reaches `main`
 
@@ -42,7 +42,7 @@ backend/<task>   →  pull request  →  backend   ┘   (leader only,
                                                     Rhoda has tested)
 ```
 
-1. Branch from `frontend` or `backend`, named `frontend/<task>` or `backend/<task>` (e.g. `frontend/buyer-confirm`, `backend/mock-lender`).
+1. Branch from `frontend` or `backend`, named `frontend/<task>` or `backend/<task>` (e.g. `frontend/buyer-confirm`, `backend/mock-zamtel`).
 2. Keep it small: one screen, one endpoint or one rule.
 3. Open a pull request into `frontend` or `backend`. The team leader approves.
 4. Rhoda tests `frontend` and `backend` together before a release.
@@ -60,10 +60,10 @@ The system has **four roles**. Full details, permissions and the login design ar
 | --- | --- | --- |
 | **Supplier** | VAT-registered SME | Signs up, adds Smart Invoices, requests financing, tracks wallets and settlement |
 | **Buyer** | Corporate buyer | Reviews invoices, confirms delivery and commits to pay, or disputes or asks a question |
-| **Zamtel-Admin** | Zamtel Money operations | Manages user accounts, wallets, collections, payouts and settlement; releases held payouts |
-| **ZRA-Admin** | ZRA oversight | Views invoice verification and tax compliance, tracks VAT remittance, reviews credit-note and risk flags, reads the audit log |
+| **Zamtel-Admin** | Zamtel Money operations | Runs Zamtel lending to suppliers (approves advances, 2% interest, terms up to 90 days) and the Zamtel escrow account between buyer and supplier; manages user accounts, wallets, payouts and settlement; releases held payouts |
+| **ZRA-Admin** | ZRA oversight | Manages VAT (allocated and paid), supplier TPINs and supplier compliance; reviews credit-note and risk flags; reads the audit log |
 
-The lender and the ZRA VSDC are simulated **services**, not users: nobody logs in as them.
+The ZRA VSDC and Zamtel's payment systems are simulated **services**, not users: nobody logs in as them.
 
 ## Requirements and reference documents
 
@@ -88,21 +88,21 @@ The concept brief's original model is replaced on these points:
 
 | Original concept brief | Build this instead |
 | --- | --- |
-| Buyer locks the full amount in escrow on Day 0 | Buyer gives a payment commitment and pays on the due date |
+| Buyer locks the full amount in escrow on Day 0 | Buyer gives a payment commitment and pays into the Zamtel escrow account on the due date |
 | VAT paid straight to ZRA at settlement | VAT goes to a ring-fenced VAT wallet that pays ZRA through the normal return |
 | Platform blocks credit notes | Detect, don't block: freeze, recalculate, alert, review |
-| Zamtel advances the money | A BoZ-licensed bank or NBFI lends; Zamtel Money provides wallets, collection and payouts |
+| Zamtel advances the money | **Kept for the MVP:** Zamtel advances the money at 2% interest, terms up to 90 days (simulated). A live service needs a BoZ-licensed lender, so a licensed partner would take this role in production |
 
 ## Worked example
 
-K116,000 invoice (K100,000 net + K16,000 VAT), 60-day terms, 80% advance, 2.5% fee. Demo values only; rates are configurable.
+K116,000 invoice (K100,000 net + K16,000 VAT), 60-day terms (90 days at most), 80% advance, 2% interest. Demo values only; rates are configurable.
 
-| Stage | Operating wallet | VAT wallet | Lender | ZRA |
+| Stage | Operating wallet | VAT wallet | Zamtel | ZRA |
 | --- | ---: | ---: | ---: | ---: |
 | Day 1: advance 80% of net (K80,000) | +64,000 | +16,000 | −80,000 | |
 | By the 18th: VAT return paid | | −16,000 | | +16,000 |
-| Day 60: buyer pays K116,000 | +34,000 | | +82,000 | |
-| **Net** | **98,000** | **0** | **+2,000 fee** | **16,000** |
+| Day 60: buyer pays K116,000 into Zamtel escrow | +34,400 | | +81,600 | |
+| **Net** | **98,400** | **0** | **+1,600 interest** | **16,000** |
 
 ## Rules every module follows
 
@@ -120,7 +120,7 @@ The team leader confirms each of these before parallel coding starts. Propose op
 | --- | --- |
 | DEC-01 | Buyer payment mechanism (commitment vs collection account) |
 | DEC-02 | Exact VAT wallet funding and remittance flow |
-| DEC-03 | Lender fee model and recourse |
+| DEC-03 | Recourse if the buyer doesn't pay (interest is set at 2%, terms up to 90 days) |
 | DEC-04 | Which assistant features ship in the MVP |
 | DEC-05 | Financial intelligence: rule-based indicators or a small forecast |
 | DEC-06 | Test devices and deployment environment |
@@ -128,6 +128,6 @@ The team leader confirms each of these before parallel coding starts. Propose op
 
 ## Technology baseline (proposed)
 
-Flutter (Dart) app · PostgreSQL database with our own Node.js auth API (email and SMS codes, hashed PINs, role-based sessions), built by Ephraim · Node.js mock services for `/vsdc`, `/zamtel`, `/lender` · SHA-256 hash-chained audit log. Supabase is no longer used.
+Flutter (Dart) app · PostgreSQL database with our own Node.js auth API (email and SMS codes, hashed PINs, role-based sessions), built by Ephraim · Node.js mock services for `/vsdc` and `/zamtel` (lending, escrow, payments) · SHA-256 hash-chained audit log. Supabase is no longer used.
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for workflow rules and [SECURITY.md](SECURITY.md) for security practice.

@@ -60,7 +60,7 @@ The platform serves VAT-registered SME suppliers, corporate buyers, a Bank of Za
 | **ST-03** | Zamtel-Admin (Zamtel Money operations): manages user accounts, wallets, collections, payouts and settlement; releases held payouts. | Internal         | MVP                         |
 | **ST-04** | ZRA-Admin (ZRA oversight): views invoice verification and compliance, tracks VAT remittance, reviews credit-note and risk flags and the audit history. | Oversight        | Sandbox MVP                 |
 
-> **Team decision (2026-12-04):** the system has four user roles: Supplier, Buyer, Zamtel-Admin and ZRA-Admin. The licensed finance partner, the Zamtel Money payment rail and the ZRA VSDC are simulated services, not users. The platform administrator and risk/compliance officer roles are covered by the two admin roles. See [Roles and authentication](../roles-and-auth.md).
+> **Team decision (2026-12-04):** the system has four user roles: Supplier, Buyer, Zamtel-Admin and ZRA-Admin. The licensed finance partner, the Zamtel Money payment rail and the ZRA VSDC are simulated services, not users. The platform administrator and risk/compliance officer roles are covered by the two admin roles. In the MVP, Zamtel acts as the lender (2% flat interest on the advance, terms of at most 90 days, simulated) and as the escrow account between buyer and supplier; BR-03 still applies to a live service. The ZRA-Admin manages VAT, TPINs and supplier compliance. See [Roles and authentication](../roles-and-auth.md).
 
 ## 2.1 Role and access principles
 
