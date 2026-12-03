@@ -9,7 +9,7 @@
 | [Sign-up and login](#sign-up-supplier) | George (screens) + Ephraim (database and auth API) | Ephraim | Drafted — awaiting George |
 | [Add an invoice](#2-add-an-invoice) | George | George | To review |
 | [Buyer confirms](#3-buyer-confirms) | Kelvin | Kelvin | To review |
-| [Request financing → split settlement](#4-request-financing) | Ephraim | Ephraim | To review |
+| [Request financing → split settlement](#4-request-financing) | Ephraim | Ephraim | Reviewed: revised for VAT treatment, non-payment, credit notes, idempotency |
 | [Side flows](#side-flows-when-things-go-wrong) | Kondwani (fraud) + owners | Kondwani | To review |
 | [Admin flows](#admin-flows) | Kondwani (dashboards) + Ephraim (accounts) | Kondwani | To review |
 | [Helper flows](#helper-flows-should-have) | Kondwani | Kondwani | To review |
@@ -84,7 +84,7 @@ FR-A-003 allows this: *"phone-based OTP and a secure PIN **or another approved a
 
 The core transaction, in order. Each step needs the one before it.
 
-**Sign-up → Add invoice → Buyer confirms → Request financing → Lender pays → VAT to ZRA → Buyer pays and money splits → Track and reconcile**
+**Sign-up → Add invoice → Buyer confirms → Request financing → Lender pays → VAT set-aside → Buyer pays and money splits → Track and reconcile**
 
 Worked example used in every flow: K116,000 invoice (K100,000 net + K16,000 VAT), 60-day terms, 80% advance, 2.5% fee. Demo values only.
 
@@ -116,69 +116,145 @@ The app blocks the confirmation if the buyer's TPIN doesn't match the invoice's 
 
 ## 4. Request financing
 
-**Owner:** Ephraim (Module 3)
+**Owner:** Ephraim (Module 3) · every amount comes from the rules engine (`rules-engine/`); no screen or service recalculates it.
 
-1. On a confirmed invoice, supplier taps **Get paid early**.
-2. First time only: enter the Zamtel Money wallet number, accept consent to share the invoice with the lender (see "Asked later" above).
-3. The app shows the offer, calculated by the rules engine:
+1. On a confirmed invoice, the supplier taps **Get paid early**.
+2. The rules engine checks eligibility: invoice **verified**, buyer **confirmed and committed**, invoice **not already financed**, not disputed, frozen or overdue. If not eligible, the supplier sees the reason.
+3. First time only: enter the Zamtel Money wallet number and accept consent to share the invoice with the lender (see "Asked later" above).
+4. The app shows the offer, calculated by the rules engine:
 
    | | |
    | --- | ---: |
    | Advance today (80% of K100,000 net) | K80,000 |
-   | → To your VAT wallet (locked for ZRA) | K16,000 |
+   | → To your restricted VAT wallet | K16,000 |
    | → To your operating wallet | K64,000 |
-   | Lender fee | K2,000 |
-   | Repaid to lender from buyer's payment | K82,000 |
+   | Lender fee (2.5% of the advance, paid at settlement) | K2,000 |
+   | Repaid to lender from the buyer's payment (K80,000 principal + K2,000 fee) | K82,000 |
+   | Paid to you when the buyer pays | K34,000 |
 
-4. Supplier taps **Accept** (or **Decline**).
+5. Supplier taps **Accept** or **Decline**. Accepting moves the financing to **Requested**.
 
-Blocked if the invoice isn't verified, the buyer hasn't committed, or the invoice is already financed.
+The 80% and 2.5% are configurable terms, not fixed values (BR-05). The final fee model is decision DEC-03.
 
 ## 5. Lender decides and pays
 
-**Owner:** Ephraim (Module 3) · mock lender
+**Owner:** Ephraim (Module 3) · mock lender (labelled **SIMULATION**)
 
-1. The request goes to the mock lender (labelled **SIMULATION**).
-2. Lender approves → status **Financed**.
-3. Day 1: K64,000 lands in the operating wallet, K16,000 in the VAT wallet.
-4. Supplier sees both balances update.
+1. The request goes to the mock lender → **Pending lender decision**.
+2. The lender decides:
+   - **Approved** → the advance is booked. Approval is *not* payment yet.
+   - **Rejected** → the supplier sees the lender's reason. Nothing moves.
+   - **Failed** (lender service down or error) → shown as failed, never as success. The Zamtel-Admin sees it.
+3. Mock Zamtel pays out → **Advance disbursed**: K64,000 into the operating wallet, K16,000 into the VAT wallet. Each movement has its own transaction reference.
+4. Status moves to **Awaiting buyer payment**. The supplier sees both balances.
 
-If the lender rejects, the supplier sees the reason. If the lender service is down, the status shows **Pending**, never success.
-
-## 6. VAT goes to ZRA
+## 6. VAT set-aside
 
 **Owner:** Ephraim (Module 3)
 
-1. The VAT wallet can only be used to pay ZRA; the supplier can't spend it.
-2. Before the VAT due date (the 18th), the app reminds the supplier.
-3. The K16,000 is paid to ZRA through the normal VAT return (simulated).
+The system keeps three things separate:
 
-The app never claims the K16,000 is the supplier's final VAT bill — input VAT and adjustments still apply.
+| | What it is | In the example |
+| --- | --- | --- |
+| **VAT allocation** | VAT charged on the invoice, reserved in the restricted VAT wallet | K16,000 |
+| **VAT liability** | What the supplier actually owes, worked out in its VAT return after input VAT and adjustments | Decided by the VAT return, not by the app |
+| **VAT payment** | The supplier pays the amount actually due through the normal process | Simulated in the prototype |
+
+1. The K16,000 is allocated to a **restricted VAT wallet**. The supplier can't spend it; it can only be used for approved tax payments.
+2. Before the VAT deadline (the 18th), the supplier is reminded to complete their VAT return.
+3. The prototype simulates the VAT payment process, while recognising that the actual VAT liability may differ after input VAT and adjustments.
+4. Any VAT allocation left unused is released only through an approved, audited process (FR-F-006). The app never releases it on its own.
+
+The app never shows the K16,000 as "VAT owed to ZRA". The ZRA-Admin sees VAT allocated and VAT paid.
 
 ## 7. Buyer pays and the money splits
 
 **Owner:** Ephraim (Module 3) · mock Zamtel Money
 
-1. Due date: the buyer pays K116,000 through Zamtel Money (simulated).
-2. The app splits it automatically:
-   - K82,000 → lender (advance + fee)
+1. Due date: the buyer pays K116,000 through Zamtel Money (simulated). The payment arrives with Zamtel's **unique transaction reference** → **Payment received**.
+2. The rules engine splits it, **lender first**:
+   - K82,000 → lender (K80,000 principal + K2,000 fee)
    - K34,000 → supplier
-3. Each payment is recorded with amount, destination, time and reference.
-4. Status → **Settled**.
+3. Each payout is a separate **payment leg** with amount, destination, reference and status → **Settlement processing**.
+4. When both legs are confirmed by Zamtel and reconciliation passes → **Settled**.
 
-If the payment notification arrives twice, nobody is paid twice.
+**Duplicate payments (idempotency).** Before processing a payment, the backend checks whether that transaction reference has already been processed. A repeated notification with the same reference is recognised and ignored: no second K82,000 or K34,000 payout is created. This is enforced in the backend and the database (a unique reference), not in the app.
+
+**Failed payouts.** If a payout leg fails, the financing stays in **Settlement processing**, the leg is retried, and the Zamtel-Admin sees it. It is never marked settled until every leg is confirmed.
+
+**Part payment.** The lender is repaid first; the supplier gets anything above K82,000. The rest stays outstanding. This is a prototype assumption until DEC-03.
 
 ## 8. Track and reconcile
 
 **Owner:** Ephraim (Module 3)
 
-Everyone sees their side of the deal. Final result:
+Everyone sees their side, with the full transaction history (every advance, allocation, payment and payout leg with its reference and time), not just totals.
 
-| Supplier | ZRA | Lender |
-| ---: | ---: | ---: |
-| K98,000 | K16,000 | +K2,000 fee |
+Final position in the example:
 
-Totals always add up to the invoice (K116,000). Any mismatch is flagged.
+| Party | Amount | What it is |
+| --- | ---: | --- |
+| Supplier | K98,000 | K64,000 on Day 1 + K34,000 from the buyer's payment |
+| VAT allocation | K16,000 | Reserved in the VAT wallet; the amount actually paid to ZRA follows the VAT return |
+| Lender principal | K80,000 | The advance, paid back |
+| Lender fee | K2,000 | The lender's **only** income. The K82,000 repayment is not profit |
+
+The buyer's K116,000 = supplier K98,000 + VAT allocation K16,000 + lender fee K2,000. The lender's K80,000 principal went out on Day 1 and came back on Day 60.
+
+Checks the rules engine runs on stored records:
+- Operating wallet + VAT wallet = advance (K64,000 + K16,000 = K80,000)
+- Advance + fee = lender repayment (K80,000 + K2,000 = K82,000)
+- Payout legs = buyer payment (K82,000 + K34,000 = K116,000)
+- Supplier total + VAT allocation + fee = invoice (K98,000 + K16,000 + K2,000 = K116,000)
+
+Any mismatch is flagged to the Zamtel-Admin.
+
+## Financing states
+
+One list of states, used by every module (from `rules-engine/src/lifecycle.js`). Nobody invents their own.
+
+```
+Eligible → Requested → Pending lender decision → Approved → Advance disbursed
+  → Awaiting buyer payment → Payment received → Settlement processing → Settled
+```
+
+| Exception | When |
+| --- | --- |
+| **Rejected** | Lender says no |
+| **Failed** | Lender disbursement fails |
+| **Overdue** | Due date passes without full payment |
+| **On hold** | Frozen: credit note after financing, or payout wallet changed |
+| **Under review** | A ZRA-Admin or Zamtel-Admin is deciding |
+
+Approval is not disbursement, and receiving the buyer's payment is not the same as a completed split settlement.
+
+## If the buyer doesn't pay
+
+The lender has already advanced K80,000, so this needs a clear rule. For the prototype:
+
+1. If the due date passes without full payment, the financing is marked **Overdue**.
+2. The supplier is notified and the transaction is flagged for the lender and the Zamtel-Admin.
+3. No further financing against that invoice.
+4. **No automatic debit of the supplier and no penalties** unless those rules are agreed.
+
+Who bears the loss, and whether the lender pursues the buyer or the supplier (recourse), is for the lender and partners to decide (DEC-03).
+
+## Credit note after financing
+
+Money that has already moved can't be reversed as if it never happened. When a credit note is found against a financed invoice:
+
+1. Detect the credit note against the original invoice (mock VSDC).
+2. Freeze any further financing and any unsettled payouts → **On hold**.
+3. Recalculate the outstanding exposure. Example: a K10,000 + K1,600 credit note on a K69,600 invoice leaves K58,000. The advance is now K8,000 more than 80% of the new net, and K1,600 of the VAT allocation is no longer needed.
+4. Create an exception for manual review → **Under review** by the ZRA-Admin.
+5. Notify the supplier, the lender and the reviewer.
+6. Record the resolution and any agreed adjustment in the audit log.
+
+The rules engine reports the numbers; how much is recovered from whom follows the lender's agreed rules, not an automatic assumption.
+
+## Shared test fixture
+
+The K116,000 example is one shared test file, `rules-engine/fixtures/worked-example.json`, with the invoice, the terms and every expected amount. All four developers and Rhoda test against exactly the same transaction.
 
 ---
 
@@ -191,10 +267,12 @@ Totals always add up to the invoice (K116,000). Any mismatch is flagged.
 | Rejected invoice | Unknown Mark ID, bad signature, mismatch, duplicate | Clear reason shown; nothing moves forward | George / Kelvin |
 | Buyer disputes | Goods not delivered or wrong | Invoice marked **disputed**; financing blocked | Kelvin |
 | Double financing | Supplier tries to finance the same invoice twice | Blocked | Ephraim |
-| Credit note after financing | Supplier issues a credit note in ZRA after the advance | **Frozen**, amounts **recalculated**, everyone **alerted**, the **ZRA-Admin** reviews and decides. Not blocked. | Ephraim + Kondwani |
+| Duplicate payment notification | Zamtel reports the same buyer payment twice | Same transaction reference recognised; no second payout | Ephraim |
+| Payout fails | A lender or supplier payout leg fails | Stays **Settlement processing**, retried, shown to the Zamtel-Admin; never marked settled | Ephraim |
+| Credit note after financing | Supplier issues a credit note in ZRA after the advance | **On hold**, exposure **recalculated**, everyone **alerted**, the **ZRA-Admin** reviews and decides. Money already paid is never reversed automatically. Not blocked. See [Credit note after financing](#credit-note-after-financing). | Ephraim + Kondwani |
 | Wallet change | Payout wallet changed just before settlement | Payout **held** until the supplier re-verifies; the **Zamtel-Admin** releases it | Kondwani |
 | Unusually large invoice | Far above the supplier's usual invoices | Flagged for the **ZRA-Admin** to review, not rejected | Kondwani |
-| Buyer pays late | Due date passes | Marked **overdue**; reminders sent | Ephraim |
+| Buyer pays late | Due date passes | Marked **overdue**, supplier notified, flagged for the lender, no further financing; no automatic debit or penalty. See [If the buyer doesn't pay](#if-the-buyer-doesnt-pay). | Ephraim |
 | Service down | Mock ZRA, lender or Zamtel unavailable | Shows **pending** or **failed**, never success | Each owner |
 
 Every one of these is written to the audit log.
