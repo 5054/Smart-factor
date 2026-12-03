@@ -79,6 +79,7 @@ Read these before building. Each has a Markdown copy for reading on GitHub and t
 | [API contract (draft)](docs/api-contract.md) | Shared JSON fields, mock endpoints, rules-engine outputs, audit event format |
 | [Roles and authentication](docs/roles-and-auth.md) | The four roles, what each can do, and the PostgreSQL login design |
 | [User flows (proposed)](docs/flows.md) | Every screen-by-screen flow, with who reviews each one |
+| [Sequence diagrams (proposed)](docs/sequence-diagrams.md) | One diagram per flow: who calls whom, in order |
 | [Branch structure](docs/BRANCHES.md) | `frontend` / `backend` / `main` branches and where old work moved |
 
 **If documents disagree,** [Roles and authentication](docs/roles-and-auth.md) wins on roles and the database/login stack. Otherwise the Requirements Specification wins, then the Feature Dependencies document. Anything still unclear goes to the team leader.

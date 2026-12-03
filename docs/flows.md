@@ -17,6 +17,8 @@
 
 When you review a flow, check: are the steps right, is anything missing, and is it simple enough for a demo? Then update its status.
 
+Each flow has a sequence diagram showing which app, service and database talk to each other: [sequence-diagrams.md](sequence-diagrams.md).
+
 ## Users
 
 Four roles use the system (details in [roles-and-auth.md](roles-and-auth.md)):
