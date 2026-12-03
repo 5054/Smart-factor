@@ -10,7 +10,7 @@
 | TD-02 | **Supabase is removed.** The database is **PostgreSQL**, and authentication is our own **Node.js auth API** on top of it. |
 | TD-03 | **Ephraim** builds the database and authentication, in addition to Module 3. George keeps the sign-up and login *screens* in the app (Module 1). |
 | TD-04 | **A licensed lender funds the advance, behind the scenes.** A BoZ-licensed lender (a mock service in the prototype) funds the advance from its own money, makes the credit decision (`approved`, `declined`, `referred`) and is repaid with **2% interest**: a flat charge on the advance for a term of **at most 90 days**. Users never see the lender; they deal only with Smart-Factor and Zamtel, and no screen calls Smart-Factor or Zamtel the lender. The Zamtel-Admin runs the lending queue. See [financing-design.md](financing-design.md). |
-| TD-05 | **Zamtel is the escrow between the buyer and the supplier.** On the due date the buyer pays into a Zamtel escrow account, and the rules engine releases the split from it: Zamtel's repayment first, then the supplier's balance. The Zamtel-Admin manages the escrow. |
+| TD-05 | **Zamtel is the escrow between the buyer and the supplier.** On the due date the buyer pays into a Zamtel escrow account, and the rules engine releases the split from it: the licensed lender's repayment first (principal + interest), then the supplier's balance. Zamtel holds and moves the money but is never repaid as a lender (TD-04). The Zamtel-Admin manages the escrow. |
 | TD-06 | **The ZRA-Admin manages VAT, TPINs and supplier compliance.** A supplier the ZRA-Admin marks non-compliant can't request new financing. |
 
 ## The four roles
