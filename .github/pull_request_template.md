@@ -6,8 +6,8 @@
 
 - [ ] Module 1: Authentication and supplier (George)
 - [ ] Module 2: Buyer and invoice verification (Kelvin)
-- [ ] Module 3: Financing, wallet and settlement (Kondwani)
-- [ ] Module 4: Intelligence, security and oversight (Ephraim)
+- [ ] Module 3: Financing, wallet and settlement (Ephraim)
+- [ ] Module 4: Intelligence, security and oversight (Kondwani)
 - [ ] Module 5: Quality assurance (Rhoda)
 
 ## Checklist

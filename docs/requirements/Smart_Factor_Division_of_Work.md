@@ -10,8 +10,8 @@ The application is divided into five work areas, each with one responsible team 
 |---------------------------------------------------------|-----------------|
 | 1\. Authentication, User Management and Supplier Module | George          |
 | 2\. Buyer Module and Invoice Verification               | Kelvin          |
-| 3\. Financing, Wallet and Settlement Engine             | Kondwani        |
-| 4\. Intelligence, Security and Oversight Module         | Ephraim         |
+| 3\. Financing, Wallet and Settlement Engine             | Ephraim         |
+| 4\. Intelligence, Security and Oversight Module         | Kondwani        |
 | 5\. Quality Assurance                                   | Rhoda           |
 
 # 1. Authentication, User Management and Supplier Module
@@ -38,7 +38,7 @@ The application is divided into five work areas, each with one responsible team 
 
 # 3. Financing, Wallet and Settlement Engine
 
-**Responsible:** Kondwani
+**Responsible:** Ephraim
 
 - Financing requests.
 
@@ -50,7 +50,7 @@ The application is divided into five work areas, each with one responsible team 
 
 # 4. Intelligence, Security and Oversight Module
 
-**Responsible:** Ephraim
+**Responsible:** Kondwani
 
 - Virtual Assistant.
 
