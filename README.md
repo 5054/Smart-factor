@@ -24,6 +24,8 @@ Taken from the team's [Division of Work](docs/requirements/Smart_Factor_Division
 
 ## Branch guide
 
+> **Proposed change:** a simpler `frontend` / `backend` / `main` structure is described in [docs/BRANCHES.md](docs/BRANCHES.md). It needs the team leader's approval; until then the guide below applies.
+
 | Branch | Owner | What goes here | Start with |
 | --- | --- | --- | --- |
 | `main` | George (team leader) | Demo-ready releases only. Only the team leader merges into it. | — |
@@ -63,6 +65,8 @@ Read these before building. Each has a Markdown copy for reading on GitHub and t
 | [Concept Brief](docs/requirements/ZRA_Zamtel_Smart_Factor_Concept_Brief_Final_With_Findings_and_AI_Assistant.md) | Original pitch, Virtual Assistant and Financial Intelligence concepts |
 | [Concept and Technical Documentation](docs/ZRA_Zamtel_Smart_Factor_Documentation.docx) | Research, legal framework, worked money flow, fraud rules, risks |
 | [API contract (draft)](docs/api-contract.md) | Shared JSON fields, mock endpoints, rules-engine outputs, audit event format |
+| [User flows (proposed)](docs/flows.md) | Every screen-by-screen flow, with who reviews each one |
+| [Branch structure (proposed)](docs/BRANCHES.md) | Proposed `frontend` / `backend` / `main` branches |
 
 **If documents disagree,** the Requirements Specification wins, then the Feature Dependencies document. Anything still unclear goes to the team leader.
 
