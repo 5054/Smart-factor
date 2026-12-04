@@ -123,6 +123,22 @@ test('getTaxpayerCompliance reports compliant and non-compliant buyers', async (
   assert.equal((await client.getTaxpayerCompliance('1999999999')).error.code, 'TAXPAYER_NOT_FOUND');
 });
 
+test('getTaxpayer returns the registered name, role and compliance for the sign-up check', async () => {
+  const kafue = await client.getTaxpayer('1000000001');
+  assert.equal(kafue.ok, true);
+  assert.deepEqual(kafue.data, { tpin: '1000000001', name: 'Kafue Demo Supplies Ltd', role: 'supplier', compliant: true });
+  assert.equal(kafue.source.simulation, true);
+  assert.equal((await client.getTaxpayer('1000000009')).data.compliant, false);
+  assert.equal((await client.getTaxpayer('1999999999')).error.code, 'TAXPAYER_NOT_FOUND');
+  assert.equal((await client.getTaxpayer('')).error.code, 'INVALID_INPUT');
+});
+
+test('a taxpayer answer without a name is an invalid response', async () => {
+  const fake = async () => new Response(JSON.stringify({ tpin: '1000000001', compliant: true }), { status: 200 });
+  const result = await createVsdcClient({ baseUrl: base, fetch: fake }).getTaxpayer('1000000001');
+  assert.equal(result.error.code, 'INVALID_RESPONSE');
+});
+
 test('baseUrl is required and a trailing slash is ignored', async () => {
   assert.throws(() => createVsdcClient(), /baseUrl is required/);
   const result = await createVsdcClient({ baseUrl: `${base}/` }).getInvoice('ZRA-MK-000123');

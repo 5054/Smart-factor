@@ -8,6 +8,11 @@ export function loadConfig(env = process.env) {
   if (!jwtSecret || jwtSecret.length < MIN_SECRET_LENGTH) {
     throw new Error(`JWT_SECRET must be set and at least ${MIN_SECRET_LENGTH} characters`);
   }
+  const production = env.NODE_ENV === 'production';
+  // Puts sign-up codes in API responses so screens can be tested without email or SMS.
+  const devCodes = env.AUTH_DEV_CODES === 'true';
+  if (devCodes && production) throw new Error('AUTH_DEV_CODES must not be true in production');
+
   return Object.freeze({
     port: toPort(env.PORT, 4000),
     databaseUrl: env.DATABASE_URL || null,
@@ -18,6 +23,14 @@ export function loadConfig(env = process.env) {
       zamtel: env.ZAMTEL_URL || null,
     }),
     serviceTimeoutMs: toPositiveInt(env.SERVICE_TIMEOUT_MS, 5000),
+    production,
+    messaging: Object.freeze({
+      smtpUrl: env.SMTP_URL || null,
+      mailFrom: env.MAIL_FROM || 'Smart-Factor <no-reply@smart-factor.test>',
+      atUsername: env.AT_USERNAME || null,
+      atApiKey: env.AT_API_KEY || null,
+    }),
+    devCodes,
   });
 }
 

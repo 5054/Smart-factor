@@ -20,7 +20,8 @@ export function authenticate({ jwtSecret }) {
       return next(errors.unauthenticated(err.name === 'TokenExpiredError' ? 'Your session has expired' : 'Sign in to continue'));
     }
 
-    if (typeof claims.sub !== 'string' || !ROLES.includes(claims.role)) {
+    // Only access tokens open protected routes; a sign-up token (typ "signup") never does.
+    if (typeof claims.sub !== 'string' || !ROLES.includes(claims.role) || (claims.typ !== undefined && claims.typ !== 'access')) {
       return next(errors.unauthenticated());
     }
     req.user = Object.freeze({ id: claims.sub, businessId: claims.bid ?? null, role: claims.role });
