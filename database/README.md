@@ -40,6 +40,7 @@ The tests need the Docker database running; they never touch your development da
 | `001_auth.sql` | `businesses`, `users` (four roles), `otp_codes`, `sessions` |
 | `002_invoices.sql` | `invoices`, `invoice_verifications`, `buyer_decisions`, `buyer_commitments` |
 | `003_financing.sql` | `consents`, `financing_requests`, `wallets`, `wallet_transactions` (+ `wallet_balances` view), `collections`, `settlement_legs` |
+| `004_transitions_and_audit.sql` | `status_transitions`, `audit_events`; fixes so the API's `transition()` works with 003; no TRUNCATE on history tables |
 
 **002** follows `financing-design.md` section 4, split to match Kelvin's records in `buyer-verification/`, so its in-memory store moves to PostgreSQL one-to-one:
 
@@ -59,7 +60,15 @@ The tests need the Docker database running; they never touch your development da
 
 `consents` isn't in the design: it records the supplier's agreement to share the invoice with the lender (FR-E-004).
 
-Still to come: `status_transitions`, `flags` and `audit_events` (with Kondwani); row-level security.
+**004** adds the two tables the API's `transition()` helper (`api/src/lib/transitions.js`) writes to, and adjusts 003 so that helper's plain `UPDATE ... SET state` works:
+
+- `status_transitions`: one row per state change (invoice, financing, payout leg), with who and why. Append-only; times use `clock_timestamp()` so moves keep their real order.
+- `audit_events`: the hash-chained audit log (FR-M-004). Module 4 (Kondwani) computes the hashes and verifies the chain; the database keeps it a single line (one first event, one successor per event, unique hashes) and refuses edits, deletes and TRUNCATE.
+- Going `on_hold` fills `held_from` by itself; leaving goes back there or to `under_review`.
+- Retrying a failed payout leg (`failed → pending`) counts the attempt by itself. Zamtel's reference can be saved while a leg is pending; it is still required to complete, and a completed leg never changes.
+- Every history table refuses `TRUNCATE` (row triggers don't catch it).
+
+Still to come: `flags` (with Kondwani); row-level security.
 
 ## Seeded accounts
 

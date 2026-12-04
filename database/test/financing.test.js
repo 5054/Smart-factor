@@ -171,13 +171,16 @@ describe('financing_requests', () => {
     id.financing = (await requestFinancing()).rows[0].id;
   });
 
-  test('on_hold must record the state it came from', async () => {
+  test('on_hold records where it came from, and returns only there (004)', async () => {
+    // transition() changes only `state`; the database fills held_from itself.
+    await q(`update financing_requests set state = 'on_hold' where id = $1`, [id.financing]);
+    assert.equal((await one(`select held_from from financing_requests where id = $1`, [id.financing])).held_from, 'requested');
     await assert.rejects(
-      q(`update financing_requests set state = 'on_hold' where id = $1`, [id.financing]),
-      /financing_held_from/,
+      q(`update financing_requests set state = 'approved' where id = $1`, [id.financing]),
+      /returns to requested, not approved/,
     );
-    await q(`update financing_requests set state = 'on_hold', held_from = 'requested' where id = $1`, [id.financing]);
-    await q(`update financing_requests set state = 'requested', held_from = null where id = $1`, [id.financing]);
+    await q(`update financing_requests set state = 'requested' where id = $1`, [id.financing]);
+    assert.equal((await one(`select held_from from financing_requests where id = $1`, [id.financing])).held_from, null);
   });
 });
 
@@ -276,17 +279,18 @@ describe('collections and settlement legs', () => {
     }
     await assert.rejects(
       q(`update settlement_legs set state = 'failed', provider_ref = null where id = $1`, [id.lenderLeg]),
-      /cannot go from completed to failed/,
+      /completed payout leg never changes/,
     );
   });
 
-  test('a failed leg is retried with the same key and one more attempt', async () => {
+  test('a failed leg is retried with the same key; attempts go up by themselves (004)', async () => {
     await q(`update settlement_legs set state = 'failed' where id = $1`, [id.supplierLeg]);
+    await q(`update settlement_legs set state = 'pending' where id = $1`, [id.supplierLeg]);
+    assert.equal((await one(`select attempts from settlement_legs where id = $1`, [id.supplierLeg])).attempts, 2);
     await assert.rejects(
-      q(`update settlement_legs set state = 'pending' where id = $1`, [id.supplierLeg]),
-      /cannot go from failed to pending/,
+      q(`update settlement_legs set attempts = 5 where id = $1`, [id.supplierLeg]),
+      /attempts only change on a retry/,
     );
-    await q(`update settlement_legs set state = 'pending', attempts = attempts + 1 where id = $1`, [id.supplierLeg]);
     await assert.rejects(q(`update settlement_legs set amount_ngwee = 1 where id = $1`, [id.supplierLeg]), /never change/);
   });
 
