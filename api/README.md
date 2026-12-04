@@ -60,9 +60,23 @@ Seeded admins (`zamtel.admin@smart-factor.test`, `zra.admin@smart-factor.test`) 
 
 Main errors: `CODE_INVALID` (with `attempts_left`), `CODE_EXPIRED`, `TOO_MANY_ATTEMPTS` (429), `SIGNUP_STEP_OUT_OF_ORDER` (with `next_step`), `SIGNUP_EXPIRED`, `ACCOUNT_EXISTS`, `PHONE_IN_USE`, `ROLE_MISMATCH`, `TAXPAYER_NOT_FOUND`, `PIN_INVALID`, `ACCOUNT_LOCKED` (5 wrong PINs, 15 minutes), `ACCOUNT_SUSPENDED`, `VSDC_UNAVAILABLE`.
 
+## Slice 2: invoices
+
+| Method and path | Roles | Body / query | Success |
+| --- | --- | --- | --- |
+| `POST /invoices` | supplier | `{ mark_id, buyer_tpin, gross_amount }` (`"116000.00"`; `"116000"` is fine) | `201` invoice, `status: "verified"`, amounts from ZRA |
+| `GET /invoices` | all | `?status=&limit=20&cursor=` | `200 { items, next_cursor }`, newest first |
+| `GET /invoices/{mark_id}` | all | — | `200` invoice + `verification`, `buyer_decision`, `commitment`, `financing`, `timeline` |
+
+Who sees what: a supplier sees their own invoices, failed ones included; a buyer sees verified invoices where their TPIN is the buyer; the admins see all. Anything else is `404 INVOICE_NOT_FOUND`.
+
+`POST /invoices` checks, in order: duplicate (`409 DUPLICATE_MARK_ID`), the VSDC record (`404 INVOICE_NOT_FOUND`, `422 SIGNATURE_INVALID`), that the caller's business issued it (`403 FORBIDDEN`), then the buyer TPIN and total (`422 MISMATCH`, `details.fields` names what differs, never the ZRA value). A definite "no" is saved as `verification_failed`, so the supplier sees it and can send the corrected invoice again with the same Mark ID. VSDC down is `503 VSDC_UNAVAILABLE` and saves nothing.
+
+Every state change writes a `status_transitions` row and a hash-chained `audit_events` row in the same transaction (`src/lib/transitions.js`, `src/lib/audit.js`).
+
 ## Database tests
 
-Tests named `*.db.test.js` need a migrated, seeded PostgreSQL and are skipped without one. They delete their own test rows, so use a throwaway database, never a shared one:
+Tests named `*.db.test.js` need a migrated, seeded PostgreSQL and are skipped without one. They delete their own test rows (the invoice tests build and drop their own copy, since history tables are append-only), so use a throwaway database, never a shared one:
 
 ```bash
 docker run -d --name sf-api-test-db -e POSTGRES_USER=sftest -e POSTGRES_PASSWORD=sftest-local-only -e POSTGRES_DB=sftest -p 55432:5432 postgres:16-alpine
