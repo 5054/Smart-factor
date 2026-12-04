@@ -19,7 +19,7 @@ export const FINANCING_STATES = Object.freeze([
   'settled', // every leg completed and reconciliation passes
   // exceptions
   'declined', // the lender said no
-  'failed', // disbursement through Zamtel failed
+  'failed', // the lender never answered, or disbursement through Zamtel failed
   'overdue', // due date passed without full payment
   'on_hold', // frozen: credit note after financing, or payout wallet changed
   'under_review', // a ZRA-Admin or Zamtel-Admin is deciding
@@ -33,7 +33,8 @@ const OPEN = FINANCING_STATES.filter((s) => !TERMINAL.includes(s) && !['eligible
 const TRANSITIONS = {
   eligible: ['requested'],
   requested: ['pending_lender_decision'],
-  pending_lender_decision: ['approved', 'declined', 'referred'],
+  // failed: the lender never answers (flows.md flow 5; api/src/lib/transitions.js).
+  pending_lender_decision: ['approved', 'declined', 'referred', 'failed'],
   referred: ['approved', 'declined'],
   approved: ['advance_disbursed', 'failed'],
   advance_disbursed: ['awaiting_buyer_payment'],

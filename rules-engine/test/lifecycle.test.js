@@ -44,6 +44,11 @@ describe('financing lifecycle', () => {
     assert.equal(transition('approved', 'failed'), 'failed');
   });
 
+  test('a lender that never answers ends the request as failed', () => {
+    assert.equal(transition('pending_lender_decision', 'failed'), 'failed');
+    assert.throws(() => transition('referred', 'failed'), { code: 'INVALID_TRANSITION' });
+  });
+
   test('overdue, then the buyer pays late', () => {
     assert.equal(transition('awaiting_buyer_payment', 'overdue'), 'overdue');
     assert.equal(transition('overdue', 'payment_received'), 'payment_received');

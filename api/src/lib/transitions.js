@@ -11,6 +11,8 @@ const FINANCING_OPEN = [
 export const TRANSITIONS = Object.freeze({
   invoice: freeze({
     submitted: ['verified', 'verification_failed'],
+    // The supplier corrects a rejected invoice and sends it again (same row: one per supplier and Mark ID).
+    verification_failed: ['submitted'],
     verified: ['buyer_confirmed', 'disputed'],
     buyer_confirmed: ['financed'],
     financed: ['settled', 'overdue', 'frozen'],
