@@ -30,7 +30,11 @@ export function createApp({ config, db = null, fetch = globalThis.fetch, mountPu
   app.use(API_PREFIX, publicRoutes);
 
   const protectedRoutes = express.Router();
-  protectedRoutes.use(authenticate({ jwtSecret: config.jwtSecret }));
+  // With a database, every request also checks the account is still active (a suspension is immediate).
+  const accountStatus = db
+    ? async (userId) => (await db.query('SELECT status FROM users WHERE id = $1', [userId])).rows[0]?.status ?? null
+    : null;
+  protectedRoutes.use(authenticate({ jwtSecret: config.jwtSecret, accountStatus }));
   mount(protectedRoutes, { db, config });
   app.use(API_PREFIX, protectedRoutes);
 
