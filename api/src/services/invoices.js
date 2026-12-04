@@ -149,9 +149,8 @@ export function createInvoiceService({ db, repo, audit, vsdc }) {
     /** GET /invoices/{mark_id}: the invoice, its verification, buyer decision, commitment, financing and timeline. */
     async get(user, rawMarkId) {
       const inv = await view(user, normalizeMarkId(rawMarkId));
-      const [verification, decision, commitment, financing, timeline] = await Promise.all([
-        repo.lastVerification(inv.id), repo.latestDecision(inv.id), repo.commitment(inv.id),
-        repo.latestFinancing(inv.id), repo.timeline(inv.id),
+      const [verification, financing, timeline] = await Promise.all([
+        repo.lastVerification(inv.id), repo.latestFinancing(inv.id), repo.timeline(inv.id),
       ]);
       return {
         ...toInvoice(inv),
@@ -159,12 +158,6 @@ export function createInvoiceService({ db, repo, audit, vsdc }) {
           id: verification.id, outcome: verification.outcome, reason_code: verification.reason_code,
           reason_message: verification.reason_message, checked_at: verification.created_at, simulated: verification.simulation,
         },
-        buyer_decision: decision
-          ? { decision: decision.decision, reason: decision.reason, decided_at: decision.created_at }
-          : { decision: 'pending' },
-        commitment: commitment
-          ? { status: 'committed', amount: toKwacha(BigInt(commitment.committed_ngwee)), due_date: commitment.due_date, committed_at: commitment.created_at }
-          : { status: 'none' },
         // The lender is never named (TD-04).
         financing: financing && { id: financing.id, state: financing.state, requested_at: financing.created_at },
         timeline: [
@@ -199,6 +192,13 @@ function toInvoice(r) {
     gross_amount: registered ? money(r.total_ngwee) : money(r.submitted_total_ngwee),
     submitted: { buyer_tpin: r.submitted_buyer_tpin, gross_amount: money(r.submitted_total_ngwee) },
     simulated: r.simulated ?? false,
+    // In the list too: the buyer home shows where each invoice stands (backend-design §3.3).
+    buyer_decision: r.decision
+      ? { decision: r.decision, reason: r.decision_reason, decided_at: r.decided_at }
+      : { decision: 'pending' },
+    commitment: r.committed_ngwee
+      ? { status: 'committed', amount: money(r.committed_ngwee), due_date: r.committed_due_date, committed_at: r.committed_at }
+      : { status: 'none' },
     created_at: r.created_at,
     updated_at: r.updated_at,
   };

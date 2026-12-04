@@ -13,6 +13,8 @@ const INVOICE_COLUMNS = `
   i.net_ngwee::text AS net_ngwee, i.vat_ngwee::text AS vat_ngwee, i.total_ngwee::text AS total_ngwee,
   i.created_at, i.updated_at,
   v.simulation AS simulated,
+  d.decision, d.reason AS decision_reason, d.created_at AS decided_at,
+  c.committed_ngwee::text AS committed_ngwee, to_char(c.due_date, 'YYYY-MM-DD') AS committed_due_date, c.created_at AS committed_at,
   to_char(i.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US') || '|' || i.id AS cursor_key`;
 
 const FROM = `
@@ -20,7 +22,11 @@ const FROM = `
   JOIN businesses s ON s.id = i.supplier_business_id
   LEFT JOIN LATERAL (
     SELECT simulation FROM invoice_verifications WHERE invoice_id = i.id ORDER BY created_at DESC LIMIT 1
-  ) v ON true`;
+  ) v ON true
+  LEFT JOIN LATERAL (
+    SELECT decision, reason, created_at FROM buyer_decisions WHERE invoice_id = i.id ORDER BY seq DESC LIMIT 1
+  ) d ON true
+  LEFT JOIN buyer_commitments c ON c.invoice_id = i.id`;
 
 const UNREGISTERED = `('submitted', 'verification_failed')`;
 
@@ -101,14 +107,6 @@ export function createInvoiceRepository({ db }) {
       one(db,
         `SELECT id, outcome, reason_code, reason_message, simulation, created_at FROM invoice_verifications
           WHERE invoice_id = $1 ORDER BY created_at DESC LIMIT 1`, [invoiceId]),
-
-    latestDecision: (invoiceId) =>
-      one(db, 'SELECT decision, reason, created_at FROM buyer_decisions WHERE invoice_id = $1 ORDER BY seq DESC LIMIT 1', [invoiceId]),
-
-    commitment: (invoiceId) =>
-      one(db,
-        `SELECT committed_ngwee::text AS committed_ngwee, to_char(due_date, 'YYYY-MM-DD') AS due_date, created_at
-           FROM buyer_commitments WHERE invoice_id = $1`, [invoiceId]),
 
     latestFinancing: (invoiceId) =>
       one(db, 'SELECT id, state, created_at FROM financing_requests WHERE invoice_id = $1 ORDER BY created_at DESC LIMIT 1', [invoiceId]),
