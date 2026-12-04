@@ -2,21 +2,21 @@
 
 The backend API: auth routes and app routes in one Node.js process. Design: [docs/backend-design.md](../docs/backend-design.md).
 
-This folder holds the shared **skeleton**. Feature routes are added by each `backend/<task>` branch.
+This folder holds the shared **skeleton**. Feature routes are added by each `backend-<task>` branch.
 
 ## Run it
 
-Requires Node.js 20 or newer.
+Requires Node.js 20.6 or newer (for `--env-file`).
 
 ```bash
 cd api
 npm install
 cp .env.example .env      # then set JWT_SECRET (32+ characters) and the URLs
-npm start                 # http://localhost:4000/api/v1
+npm start                 # loads .env; http://localhost:4000/api/v1
 npm test
 ```
 
-It starts without a database; `GET /api/v1/health` reports what is connected:
+For a database, start Ephraim's PostgreSQL first (`cd database && npm run db:up && npm run migrate && npm run seed`, see `database/README.md`) and use the same `DATABASE_URL`. The API also starts without one; `GET /api/v1/health` reports what is connected:
 
 ```json
 { "status": "ok", "database": "not_configured", "services": { "vsdc": "ok", "lender": "not_configured", "zamtel": "not_configured" } }
