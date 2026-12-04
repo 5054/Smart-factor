@@ -39,6 +39,7 @@ The tests need the Docker database running; they never touch your development da
 | --- | --- |
 | `001_auth.sql` | `businesses`, `users` (four roles), `otp_codes`, `sessions` |
 | `002_invoices.sql` | `invoices`, `invoice_verifications`, `buyer_decisions`, `buyer_commitments` |
+| `003_financing.sql` | `consents`, `financing_requests`, `wallets`, `wallet_transactions` (+ `wallet_balances` view), `collections`, `settlement_legs` |
 
 **002** follows `financing-design.md` section 4, split to match Kelvin's records in `buyer-verification/`, so its in-memory store moves to PostgreSQL one-to-one:
 
@@ -46,8 +47,6 @@ The tests need the Docker database running; they never touch your development da
 - `invoice_verifications`: every verification attempt with its checks and raw VSDC response. Append-only; one `verified` record per Mark ID.
 - `buyer_decisions`: every buyer decision, oldest first. Append-only. Only an active buyer whose business TPIN is the invoice's buyer TPIN can decide (FR-B-003), and not after committing.
 - `buyer_commitments`: one per invoice, never changed. Must follow a confirmed latest decision, for exactly the ZRA total, with a due date not in the past.
-
-| `003_financing.sql` | `consents`, `financing_requests`, `wallets`, `wallet_transactions` (+ `wallet_balances` view), `collections`, `settlement_legs` |
 
 **003** follows `financing-design.md` sections 1-5 and uses the rules engine's names (states, `lender_repayment` / `supplier_residual`, `<provider_ref>:<leg>` keys). The database refuses:
 
