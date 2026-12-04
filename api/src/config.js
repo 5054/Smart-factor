@@ -23,6 +23,8 @@ export function loadConfig(env = process.env) {
       zamtel: env.ZAMTEL_URL || null,
     }),
     serviceTimeoutMs: toPositiveInt(env.SERVICE_TIMEOUT_MS, 5000),
+    // Checks the signature on Zamtel callbacks. Without it, callbacks are refused.
+    zamtelCallbackSecret: env.ZAMTEL_CALLBACK_SECRET || null,
     production,
     messaging: Object.freeze({
       smtpUrl: env.SMTP_URL || null,

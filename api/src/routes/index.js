@@ -4,6 +4,11 @@ import { ApiError } from '../middleware/errors.js';
 import { createAudit } from '../lib/audit.js';
 import { createAuthRepository } from '../repositories/auth.js';
 import { createInvoiceRepository } from '../repositories/invoices.js';
+import { createFinancingRepository } from '../repositories/financing.js';
+import { createLenderClient } from '../clients/lender.js';
+import { createZamtelClient } from '../clients/zamtel.js';
+import { createFinancingService } from '../services/financing.js';
+import { financingRoutes, zamtelCallbackRoutes } from './financing.js';
 import { createAuthService } from '../services/auth.js';
 import { createBuyerService } from '../services/buyer.js';
 import { createInvoiceService } from '../services/invoices.js';
@@ -28,20 +33,30 @@ export function buildServices({ db, config, fetch = globalThis.fetch, overrides 
   const invoices = createInvoiceService({ db, repo: invoiceRepo, audit, vsdc });
   // buyer.canFinance(markId) is Module 2's eligibility check for Module 3's quote.
   const buyer = createBuyerService({ db, repo: invoiceRepo, audit, invoices });
-  return { auth, invoices, buyer };
+  // Module 3: financing, wallets, buyer payment and settlement (Ephraim).
+  const timeoutMs = config.serviceTimeoutMs;
+  const financing = createFinancingService({
+    db, repo: createFinancingRepository({ db }), audit, buyer,
+    lender: overrides.lender ?? createLenderClient({ baseUrl: config.services.lender, timeoutMs, fetch }),
+    zamtel: overrides.zamtel ?? createZamtelClient({ baseUrl: config.services.zamtel, timeoutMs, fetch }),
+    callbackSecret: config.zamtelCallbackSecret,
+  });
+  return { auth, invoices, buyer, financing };
 }
 
 const noDatabase = (_req, _res, next) => next(new ApiError(503, 'DATABASE_UNAVAILABLE', 'The database is not configured'));
 
 /** Routes that need no access token: sign-up and sign-in. */
 export function mountPublicRoutes(router, { services, config }) {
-  if (!services) return router.use('/auth', noDatabase);
+  if (!services) return router.use(['/auth', '/callbacks'], noDatabase);
   router.use(authPublicRoutes({ auth: services.auth, jwtSecret: config.jwtSecret }));
+  router.use(zamtelCallbackRoutes({ financing: services.financing }));
 }
 
 /** Routes behind the access token. */
 export function mountProtectedRoutes(router, { services }) {
-  if (!services) return router.use(['/me', '/invoices', '/buyer'], noDatabase);
+  if (!services) return router.use(['/me', '/invoices', '/buyer', '/financing', '/wallets'], noDatabase);
   router.use(authProtectedRoutes({ auth: services.auth }));
   router.use(invoiceRoutes({ invoices: services.invoices, buyer: services.buyer }));
+  router.use(financingRoutes({ financing: services.financing }));
 }
