@@ -42,11 +42,11 @@ Examples:
 
 1. Branch from `frontend` or `backend`, named `frontend/<task>` or `backend/<task>`.
 2. Keep it small: one screen, one endpoint or one rule.
-3. Open a pull request into `frontend` or `backend`. The team leader approves.
+3. Open a pull request into `frontend` or `backend`. Any teammate can approve it (not your own).
 4. Rhoda tests `frontend` and `backend` together before a release.
 5. The team leader merges into `main` to deploy.
 
-`main`, `frontend` and `backend` are protected: no direct pushes, every merge needs approval.
+`main`, `frontend` and `backend` are protected: no direct pushes, every merge needs one approval from any teammate.
 
 ## Where existing work moved
 
@@ -63,7 +63,7 @@ Examples:
 
 ## Docs and tests
 
-- **Docs** (`docs/`, README): pull request straight into `main`, approved by the team leader.
+- **Docs** (`docs/`, README): pull request straight into `main`, approved by any teammate.
 - **Tests** live next to the code they test: Flutter tests in `frontend`, rules-engine and mock-service tests in `backend`.
 
 ## Still to do on GitHub (repo admin)

@@ -13,7 +13,7 @@ The **team leader (George, @5054)** decides scope, branch structure, workflow, t
 - App work (`mobile/`): branch from `frontend` as `frontend/<task>`, and open the pull request into **`frontend`**.
 - Server work (`rules-engine/`, `mock-services/`, database, auth API): branch from `backend` as `backend/<task>`, and open the pull request into **`backend`**.
 - Only the team leader merges `frontend` and `backend` into `main`. Docs-only pull requests go straight into `main`.
-- A pull request is merged after the team leader approves it and Rhoda has tested it.
+- A pull request is merged after one teammate approves it (not the author) and Rhoda has tested it.
 - Bug fixes use the same pattern, e.g. `backend/fix-tpin-check` or `frontend/fix-otp-timer`.
 - Keep pull requests small (one screen, one endpoint or one rule at a time).
 - Resolve every review comment before merge.
@@ -51,4 +51,4 @@ git add -A && git commit -m "feat: ..."
 git push -u origin backend/<task>
 ```
 
-When the task is ready, open a pull request from your task branch into `backend` (or `frontend`) and request a review from @5054. The task branch is deleted after it is merged.
+When the task is ready, open a pull request from your task branch into `backend` (or `frontend`) and request a review from any teammate. The task branch is deleted after it is merged.
