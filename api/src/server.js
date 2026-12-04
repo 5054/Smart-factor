@@ -31,4 +31,5 @@ if (services && config.jobs.enabled) {
   scheduleDaily({ name: 'overdue', at: j.overdueAt, run: () => jobs.overdue.run() });
   scheduleDaily({ name: 'credit-notes', at: j.creditNotesAt, run: () => jobs.creditNotes.run() });
   scheduleDaily({ name: 'audit-chain', at: j.auditChainAt, run: () => jobs.auditChain.run() });
+  scheduleDaily({ name: 'vat-reminder', at: j.vatReminderAt, run: () => jobs.vatReminder.run() });
 }

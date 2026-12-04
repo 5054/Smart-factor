@@ -19,6 +19,7 @@ const JOBS = {
   'payout-retry': jobs.payoutRetry,
   overdue: jobs.overdue,
   'audit-chain': jobs.auditChain,
+  'vat-reminder': jobs.vatReminder,
 };
 const job = JOBS[name];
 if (!job) {
