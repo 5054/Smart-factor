@@ -51,7 +51,7 @@ export async function startInvoiceWorld(url) {
   const deadApi = await start('http://127.0.0.1:9');   // nothing listens there: VSDC is down
 
   return {
-    as, api, deadApi, sql,
+    as, api, deadApi, sql, db,
     services: api.services,
     count: async (text, params) => (await sql(text, params)).rows[0].n,
     submit: (token, body, client = api) => client.request('POST', '/api/v1/invoices', { token, body }),

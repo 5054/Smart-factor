@@ -82,11 +82,10 @@ export function createFinancingRepository({ db }) {
           ORDER BY f.created_at DESC LIMIT $2`,
         [businessId, limit]),
 
-    /** Rule codes of review flags raised on this invoice (flag_raised audit events until the flags table lands). */
+    /** Rule codes of the open review flags on this invoice. A resolved flag no longer counts. */
     openFlags: async (markId) =>
       (await all(db,
-        `SELECT DISTINCT payload ->> 'rule_code' AS rule_code FROM audit_events
-          WHERE event_type = 'flag_raised' AND mark_id = $1 AND coalesce(payload ->> 'status', 'open') = 'open'`,
+        `SELECT DISTINCT rule_code FROM flags WHERE mark_id = $1 AND status = 'open' ORDER BY rule_code`,
         [markId])).map((r) => r.rule_code),
 
     userPhone: async (userId) => (await one(db, 'SELECT phone FROM users WHERE id = $1', [userId]))?.phone ?? null,
