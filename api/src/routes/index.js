@@ -25,6 +25,9 @@ import { createZraAdminService } from '../services/zra-admin.js';
 import { createFlagService } from '../services/flags.js';
 import { createFlagRepository } from '../repositories/flags.js';
 import { flagRoutes } from './flags.js';
+import { createOversightService } from '../services/oversight.js';
+import { createOversightRepository } from '../repositories/oversight.js';
+import { oversightRoutes } from './oversight.js';
 import { createWalletService } from '../services/wallets.js';
 import { createWalletRepository } from '../repositories/wallets.js';
 import { walletRoutes } from './wallets.js';
@@ -79,7 +82,9 @@ export function buildServices({ db, config, fetch = globalThis.fetch, overrides 
   };
   // Review flags for both admin dashboards (Kondwani). Raised through lib/flags.js.
   const flags = createFlagService({ db, repo: createFlagRepository({ db }), audit });
-  return { auth, invoices, buyer, zraAdmin, financing, jobs, flags, wallets };
+  // The ZRA-Admin's oversight dashboard: totals and VAT per supplier (§3.5).
+  const oversight = createOversightService({ repo: createOversightRepository({ db }) });
+  return { auth, invoices, buyer, zraAdmin, financing, jobs, flags, wallets, oversight };
 }
 
 const noDatabase = (_req, _res, next) => next(new ApiError(503, 'DATABASE_UNAVAILABLE', 'The database is not configured'));
@@ -93,11 +98,12 @@ export function mountPublicRoutes(router, { services, config }) {
 
 /** Routes behind the access token. */
 export function mountProtectedRoutes(router, { services }) {
-  if (!services) return router.use(['/me', '/invoices', '/buyer', '/admin', '/financing', '/wallets', '/flags', '/vat', '/supplier'], noDatabase);
+  if (!services) return router.use(['/me', '/invoices', '/buyer', '/admin', '/financing', '/wallets', '/flags', '/vat', '/supplier', '/oversight'], noDatabase);
   router.use(authProtectedRoutes({ auth: services.auth }));
   router.use(invoiceRoutes({ invoices: services.invoices, buyer: services.buyer }));
   router.use(zraAdminRoutes({ zraAdmin: services.zraAdmin }));
   router.use(financingRoutes({ financing: services.financing }));
   router.use(flagRoutes({ flags: services.flags }));
   router.use(walletRoutes({ wallets: services.wallets }));
+  router.use(oversightRoutes({ oversight: services.oversight }));
 }
