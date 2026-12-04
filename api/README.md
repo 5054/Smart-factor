@@ -74,6 +74,20 @@ Who sees what: a supplier sees their own invoices, failed ones included; a buyer
 
 Every state change writes a `status_transitions` row and a hash-chained `audit_events` row in the same transaction (`src/lib/transitions.js`, `src/lib/audit.js`).
 
+## Slice 3: the buyer
+
+| Method and path | Roles | Body | Success |
+| --- | --- | --- | --- |
+| `POST /invoices/{mark_id}/decision` | buyer | `{ decision: "confirmed" \| "disputed" \| "clarification_requested", reason?, delivery_confirmed? }` | `200` updated invoice |
+| `POST /invoices/{mark_id}/commitment` | buyer | `{ due_date? }` (`YYYY-MM-DD`; defaults to the ZRA due date) | `200` updated invoice, `status: "buyer_confirmed"` |
+| `GET /buyer/payments-due` | buyer | — | `200 { items: [{ mark_id, supplier, amount, due_date, days_left, overdue, status }] }`, soonest first |
+
+Rules (from `buyer-verification/src/buyer-decisions.js`): only the buyer whose TPIN is on the invoice (`403 NOT_INVOICE_BUYER`); `confirmed` needs `delivery_confirmed: true`; `disputed` and `clarification_requested` need a `reason`; pending → any, clarification → any, confirmed → disputed only, disputed is final (`409 DECISION_NOT_ALLOWED`); commit only after `confirmed` (`422 NOT_CONFIRMED`), once (`409 ALREADY_COMMITTED`), for the ZRA total; nothing changes after committing.
+
+Invoice states: a confirmation or a question leaves the invoice `verified`; a dispute moves it to `disputed`; the commitment moves it to `buyer_confirmed`, which financing needs.
+
+**For Module 3:** `services.buyer.canFinance(markId)` returns `{ allowed, reason }` (`INVOICE_NOT_VERIFIED`, `NOT_CONFIRMED`, `NOT_COMMITTED`, or `INVOICE_<STATUS>` when already financed and so on). Call it from the quote instead of re-checking Module 2's rules.
+
 ## Database tests
 
 Tests named `*.db.test.js` need a migrated, seeded PostgreSQL and are skipped without one. They delete their own test rows (the invoice tests build and drop their own copy, since history tables are append-only), so use a throwaway database, never a shared one:

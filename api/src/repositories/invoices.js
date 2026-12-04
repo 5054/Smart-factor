@@ -112,5 +112,56 @@ export function createInvoiceRepository({ db }) {
 
     latestFinancing: (invoiceId) =>
       one(db, 'SELECT id, state, created_at FROM financing_requests WHERE invoice_id = $1 ORDER BY created_at DESC LIMIT 1', [invoiceId]),
+
+    // ------------------------------------------------- slice 3: the buyer acts
+
+    /** The registered invoice under this Mark ID, locked, with what the buyer rules need. */
+    lockRegistered: (client, markId) =>
+      one(client,
+        `SELECT id, mark_id, status, buyer_tpin, total_ngwee::text AS total_ngwee,
+                to_char(issue_date, 'YYYY-MM-DD') AS issue_date, to_char(due_date, 'YYYY-MM-DD') AS due_date,
+                to_char(current_date, 'YYYY-MM-DD') AS today
+           FROM invoices WHERE mark_id = $1 AND status NOT IN ${UNREGISTERED} FOR UPDATE`, [markId]),
+
+    verifiedRecordId: async (client, invoiceId) =>
+      (await one(client, "SELECT id FROM invoice_verifications WHERE invoice_id = $1 AND outcome = 'verified'", [invoiceId]))?.id ?? null,
+
+    latestDecisionRow: (client, invoiceId) =>
+      one(client, 'SELECT id, decision FROM buyer_decisions WHERE invoice_id = $1 ORDER BY seq DESC LIMIT 1', [invoiceId]),
+
+    hasCommitment: async (client, invoiceId) =>
+      Boolean(await one(client, 'SELECT 1 FROM buyer_commitments WHERE invoice_id = $1', [invoiceId])),
+
+    insertDecision: async (client, { invoiceId, verificationId, decision, reason, userId }) =>
+      (await one(client,
+        `INSERT INTO buyer_decisions (invoice_id, verification_id, decision, reason, delivery_confirmed, decided_by)
+         VALUES ($1, $2, $3, $4, $5, $6) RETURNING id`,
+        [invoiceId, verificationId, decision, reason, decision === 'confirmed', userId])).id,
+
+    insertCommitment: async (client, { invoiceId, decisionId, verificationId, totalNgwee, dueDate, userId }) =>
+      (await one(client,
+        `INSERT INTO buyer_commitments (invoice_id, decision_id, verification_id, committed_ngwee, due_date, committed_by)
+         VALUES ($1, $2, $3, $4, $5, $6) RETURNING id`,
+        [invoiceId, decisionId, verificationId, totalNgwee, dueDate, userId])).id,
+
+    /** What a buyer business has committed to pay and not yet settled, soonest first. */
+    paymentsDue: async (buyerBusinessId) =>
+      (await db.query(
+        `SELECT i.mark_id, i.invoice_number, i.status, s.tpin AS supplier_tpin, s.name AS supplier_name,
+                c.committed_ngwee::text AS committed_ngwee, to_char(c.due_date, 'YYYY-MM-DD') AS due_date,
+                (c.due_date - current_date) AS days_left
+           FROM buyer_commitments c
+           JOIN invoices i ON i.id = c.invoice_id
+           JOIN businesses s ON s.id = i.supplier_business_id
+          WHERE i.buyer_tpin = (SELECT tpin FROM businesses WHERE id = $1) AND i.status <> 'settled'
+          ORDER BY c.due_date, i.mark_id`, [buyerBusinessId])).rows,
+
+    /** For Module 3: the facts canFinance() needs, without locking. */
+    financeFacts: (markId) =>
+      one(db,
+        `SELECT i.status,
+                (SELECT decision FROM buyer_decisions d WHERE d.invoice_id = i.id ORDER BY seq DESC LIMIT 1) AS decision,
+                EXISTS (SELECT 1 FROM buyer_commitments c WHERE c.invoice_id = i.id) AS committed
+           FROM invoices i WHERE i.mark_id = $1 AND i.status NOT IN ${UNREGISTERED}`, [markId]),
   };
 }
