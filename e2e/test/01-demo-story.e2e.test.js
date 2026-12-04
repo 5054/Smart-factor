@@ -120,7 +120,18 @@ describe('the demo story, K116,000 from sign-up to settled', { skip }, () => {
     assert.deepEqual([kafue.vat_allocated, kafue.vat_paid, kafue.outstanding, kafue.late], ['16000.00', '16000.00', '0.00', false]);
   });
 
-  test('12. each role sees only its own screens', async () => {
+  test('12. every step is in the audit log, and the hash chain is intact', async () => {
+    const events = await c.ok('GET', `/audit?mark_id=${MARK}&limit=200`, 200, { token: as.zra });
+    const types = events.items.map((e) => e.event_type);
+    for (const e of ['invoice_verified', 'buyer_confirmed', 'buyer_committed', 'financing_approved', 'advance_paid', 'payment_received', 'settled']) {
+      assert.ok(types.includes(e), e);
+    }
+    const verify = await c.ok('GET', '/audit/verify', 200, { token: as.zamtel });
+    assert.equal(verify.valid, true);
+    assert.ok(verify.checked >= events.items.length);
+  });
+
+  test('13. each role sees only its own screens', async () => {
     for (const [token, path] of [[as.supplier, '/oversight'], [as.buyer, '/flags'], [as.supplier, '/admin/zra/businesses'], [as.zamtel, '/oversight']]) {
       assert.equal((await c.call('GET', path, { token })).status, 403, path);
     }

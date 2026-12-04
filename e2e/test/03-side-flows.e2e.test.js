@@ -117,6 +117,20 @@ describe('side flows', { skip }, () => {
       assert.deepEqual(f.payouts.find((p) => p.leg === 'supplier_residual').state, 'pending');
     });
 
+    test('the Zamtel-Admin releases the hold: the waiting payout goes to the new wallet and the invoice settles', async () => {
+      const zamtel = await c.admin('zamtel.admin@smart-factor.test');
+      const holds = await c.ok('GET', '/admin/payout-holds', 200, { token: zamtel });
+      const hold = holds.items.find((h) => h.supplier.tpin === '1000000003');
+      assert.ok(hold, 'the held wallet is listed');
+      assert.deepEqual(hold.waiting.settlement_legs.map((l) => [l.leg, l.mark_id]), [['supplier_residual', 'ZRA-MK-000124']]);
+      const released = await c.ok('POST', `/admin/payout-holds/${hold.wallet_id}/release`, 200, {
+        token: zamtel, body: { reason: 'Called the supplier: the new wallet is theirs' },
+      });
+      assert.deepEqual([released.status, released.sent.map((s) => s.mark_id)], ['active', ['ZRA-MK-000124']]);
+      const f = await c.untilState(as.ndola, financingId, 'settled');
+      assert.ok(f.payouts.every((p) => p.state === 'completed'));
+    });
+
     test('a repeated payment notification from Zamtel pays nothing twice', { skip: mode === 'external' && 'needs the callback secret (in-process only)' }, async () => {
       const before = await c.financing(as.ndola, financingId);
       const body = JSON.stringify({ event: 'collection.received', provider_ref: paymentRef, mark_id: 'ZRA-MK-000124', amount: '29000.00', payer_tpin: '1000000004' });
