@@ -102,6 +102,22 @@ A change needs a `reason` and must change something (`409 NO_CHANGE`). Each one 
 
 **For Module 3 (TD-06):** `services.zraAdmin.assertCanRequestFinancing(supplierBusinessId)` throws `422 SUPPLIER_NOT_COMPLIANT` for a non-compliant supplier and `422 TPIN_REJECTED` for a supplier whose TPIN is `rejected`. Call it from the quote and the financing request; the database refuses a request from a non-compliant supplier as well (003). A rejected TPIN blocks new financing only (George's decision): the business can still add invoices and act as a buyer.
 
+## Review flags
+
+Flags start a review; they are never proof of fraud. They are raised by the system through `lib/flags.js` (credit-note job, financing, reconciliation) and stored in `flags` (006).
+
+| Method and path | Roles | Body / query | Success |
+| --- | --- | --- | --- |
+| `GET /flags` | zamtel_admin, zra_admin | `?assigned_role=&status=open\|resolved&rule_code=&mark_id=&limit=&cursor=` | `200 { items, next_cursor }` |
+| `GET /flags/{id}` | zamtel_admin, zra_admin | — | `200` flag |
+| `POST /flags/{id}/outcome` | the flag's `assigned_role` | `{ outcome, notes? }` | `200` flag |
+
+A flag is `{ id, rule_code, status, assigned_role, mark_id, invoice_id, financing_id, invoice_number, supplier, details, outcome, notes, resolved_by, resolved_at, created_at, updated_at }`, newest first.
+
+- The **ZRA-Admin** sees every flag; the **Zamtel-Admin** sees only flags assigned to `zamtel_admin` (asking for others is `403`; another role's flag is `404`). Suppliers and buyers get `403`.
+- Only the role a flag is assigned to records its outcome (`403` otherwise). An open flag is resolved once (`409 FLAG_ALREADY_RESOLVED` after that), and each resolution writes a `flag_resolved` audit event.
+- Resolving records the review. It doesn't unfreeze an invoice, release a hold or move money: those go through their own steps.
+
 ## Scheduled jobs
 
 Jobs live in `src/jobs/` and are scheduled by `server.js` (`JOBS_ENABLED=false` turns that off). Each is safe to run twice.
