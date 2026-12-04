@@ -1,0 +1,298 @@
+// Module 3 end to end: the K116,000 worked example from quote to settled,
+// through the real API, PostgreSQL and the three mocks (VSDC, lender, Zamtel).
+// Runs only when TEST_DATABASE_URL is set (see api/README.md, "Database tests").
+import { test, describe, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { createServer } from 'node:http';
+import { createApp as createVsdcMock } from '../../mock-services/vsdc/src/app.js';
+import { createApp as createLenderMock } from '../../mock-services/lender/src/app.js';
+import { createApp as createZamtelMock } from '../../mock-services/zamtel/src/app.js';
+import { createDb } from '../src/lib/db.js';
+import { buildServices, mountProtectedRoutes, mountPublicRoutes } from '../src/routes/index.js';
+import { startApp, testConfig, tokenFor } from './helpers.js';
+
+const url = process.env.TEST_DATABASE_URL;
+const SECRET = 'zamtel-test-secret';
+const day = (offset) => new Date(Date.now() + offset * 86400000).toISOString().slice(0, 10);
+const DUE = day(60);
+
+const listen = async (handler) => {
+  const server = createServer(handler);
+  await new Promise((resolve) => server.listen(0, resolve));
+  return { server, url: `http://127.0.0.1:${server.address().port}` };
+};
+
+describe('financing end to end (PostgreSQL)', { skip: url ? false : 'set TEST_DATABASE_URL to run' }, () => {
+  let fresh, db, sql, api, deadLenderApi, mocks, as;
+  let zamtelQueue = [];
+  const delivered = [];   // every callback Zamtel sent: { headers, body }
+
+  // Runs Zamtel's queued work (payouts, collections, callbacks) until nothing is left.
+  const runZamtel = async () => {
+    while (zamtelQueue.length) {
+      const jobs = zamtelQueue;
+      zamtelQueue = [];
+      for (const job of jobs) await job();
+    }
+  };
+
+  const call = (method, path, token, body, headers) => api.request(method, `/api/v1${path}`, { token, body, headers });
+  const state = async (id) => (await call('GET', `/financing/${id}`, as.kafue)).body.state;
+  const invoiceStatus = async (mark) => (await sql('SELECT status FROM invoices WHERE mark_id = $1', [mark])).rows[0].status;
+
+  async function addAndCommit(supplier, buyer, mark_id, buyer_tpin, gross_amount) {
+    assert.equal((await call('POST', '/invoices', supplier, { mark_id, buyer_tpin, gross_amount })).status, 201, mark_id);
+    const decided = await call('POST', `/invoices/${mark_id}/decision`, buyer, { decision: 'confirmed', delivery_confirmed: true });
+    assert.equal(decided.status, 200, `${mark_id} decision`);
+    const committed = await call('POST', `/invoices/${mark_id}/commitment`, buyer, { due_date: DUE });
+    assert.equal(committed.status, 200, `${mark_id} commitment`);
+  }
+
+  before(async () => {
+    process.env.DATABASE_URL = url;
+    const { freshDatabase } = await import('../../database/support/fresh-db.js');
+    fresh = await freshDatabase();
+    sql = (text, params) => fresh.client.query(text, params);
+    const freshUrl = new URL(url);
+    freshUrl.pathname = `/${(await sql('SELECT current_database() AS d')).rows[0].d}`;
+
+    const user = async (role, email, tpin, phone) => {
+      const { rows: [u] } = await sql(
+        `INSERT INTO users (role, email, phone, business_id, email_verified_at, phone_verified_at, pin_hash, status)
+         VALUES ($1, $2, $3, (SELECT id FROM businesses WHERE tpin = $4), now(), now(), 'x', 'active')
+         RETURNING id, business_id`, [role, email, phone, tpin]);
+      return tokenFor(role, { sub: u.id, bid: u.business_id });
+    };
+    as = {
+      kafue: await user('supplier', 'kafue@fin.test', '1000000001', '+260970000001'),
+      ndola: await user('supplier', 'ndola@fin.test', '1000000003', '+260970000003'),
+      lusaka: await user('buyer', 'lusaka@fin.test', '1000000002', '+260970000002'),
+      kitwe: await user('buyer', 'kitwe@fin.test', '1000000004', '+260970000004'),
+      kabwe: await user('buyer', 'kabwe@fin.test', '1000000009', '+260970000009'),
+    };
+    const { rows: [admin] } = await sql("SELECT id FROM users WHERE role = 'zamtel_admin' LIMIT 1");
+    as.zamtelAdmin = tokenFor('zamtel_admin', { sub: admin.id, bid: null });
+
+    let apiBase;
+    mocks = {
+      vsdc: await listen(createVsdcMock()),
+      lender: await listen(createLenderMock({ referralMs: 60_000 })),
+      zamtel: await listen(createZamtelMock({
+        secret: SECRET,
+        callbackUrl: 'set below',
+        schedule: (fn) => zamtelQueue.push(fn),
+        deliver: async (_url, init) => {
+          delivered.push({ headers: init.headers, body: init.body });
+          return fetch(`${apiBase}/api/v1/callbacks/zamtel`, init);
+        },
+      })),
+    };
+
+    db = createDb({ connectionString: freshUrl.toString() });
+    const start = async (lenderUrl) => {
+      const config = {
+        ...testConfig({ databaseUrl: 'set', serviceTimeoutMs: 2000 }),
+        services: { vsdc: mocks.vsdc.url, lender: lenderUrl, zamtel: mocks.zamtel.url },
+        zamtelCallbackSecret: SECRET,
+      };
+      const services = buildServices({ db, config });
+      return startApp({
+        config, db,
+        mountPublic: (router) => mountPublicRoutes(router, { services, config }),
+        mount: (router) => mountProtectedRoutes(router, { services }),
+      });
+    };
+    api = await start(mocks.lender.url);
+    deadLenderApi = await start('http://127.0.0.1:9');   // nothing listens there: the lender is down
+    apiBase = api.base;
+
+    await addAndCommit(as.kafue, as.lusaka, 'ZRA-MK-000123', '1000000002', '116000.00');
+    await addAndCommit(as.kafue, as.lusaka, 'ZRA-MK-000125', '1000000002', '50000.00');
+    await addAndCommit(as.kafue, as.lusaka, 'ZRA-MK-000126', '1000000002', '69600.00');
+    await addAndCommit(as.kafue, as.lusaka, 'ZRA-MK-000127', '1000000002', '1044000.00');
+    await addAndCommit(as.ndola, as.kabwe, 'ZRA-MK-000128', '1000000009', '46400.00');
+  });
+
+  after(async () => {
+    await api?.close();
+    await deadLenderApi?.close();
+    await db?.close();
+    for (const m of Object.values(mocks ?? {})) await new Promise((resolve) => m.server.close(resolve));
+    await fresh?.drop();
+  });
+
+  let financingId;
+
+  describe('quote', () => {
+    test('the worked example: 80,000 advance, 1,600 interest, 16,000 VAT, 64,000 to spend', async () => {
+      const { status, body } = await call('POST', '/financing/quote', as.kafue, { mark_id: 'ZRA-MK-000123' });
+      assert.equal(status, 200);
+      assert.equal(body.advance, '80000.00');
+      assert.equal(body.interest, '1600.00');
+      assert.equal(body.vat_set_aside, '16000.00');
+      assert.equal(body.operating, '64000.00');
+      assert.equal(body.repayment, '81600.00');
+      assert.equal(body.due_date, DUE);
+      assert.equal(body.term_days, 60);
+      assert.equal(body.terms_note, 'Funded by a licensed financing partner.');
+    });
+
+    test('a credit note issued before financing blocks the offer', async () => {
+      const { status, body } = await call('POST', '/financing/quote', as.kafue, { mark_id: 'ZRA-MK-000126' });
+      assert.equal(status, 422);
+      assert.deepEqual(body.error.details.reasons, ['CREDIT_NOTE_ISSUED']);
+    });
+
+    test('a non-compliant supplier gets 422 SUPPLIER_NOT_COMPLIANT', async () => {
+      await sql("UPDATE businesses SET compliance_status = 'non_compliant' WHERE tpin = '1000000001'");
+      const { status, body } = await call('POST', '/financing/quote', as.kafue, { mark_id: 'ZRA-MK-000123' });
+      await sql("UPDATE businesses SET compliance_status = 'compliant' WHERE tpin = '1000000001'");
+      assert.equal(status, 422);
+      assert.equal(body.error.code, 'SUPPLIER_NOT_COMPLIANT');
+    });
+
+    test("another supplier's invoice is not found; buyers can't ask", async () => {
+      assert.equal((await call('POST', '/financing/quote', as.ndola, { mark_id: 'ZRA-MK-000123' })).status, 404);
+      assert.equal((await call('POST', '/financing/quote', as.lusaka, { mark_id: 'ZRA-MK-000123' })).status, 403);
+    });
+  });
+
+  describe('request and the lender', () => {
+    test('accepting needs consent', async () => {
+      const { status, body } = await call('POST', '/financing', as.kafue, { mark_id: 'ZRA-MK-000123', accept: true, consent: false });
+      assert.equal(status, 400);
+      assert.equal(body.error.code, 'CONSENT_REQUIRED');
+    });
+
+    test('approved by the lender; the lender is never named', async () => {
+      const { status, body } = await call('POST', '/financing', as.kafue, { mark_id: 'ZRA-MK-000123', accept: true, consent: true });
+      assert.equal(status, 201);
+      assert.equal(body.state, 'approved');
+      assert.equal(body.decision.outcome, 'approved');
+      assert.equal(body.offer.repayment, '81600.00');
+      assert.doesNotMatch(JSON.stringify(body), /LND-|LENDER/);
+      financingId = body.financing_id;
+    });
+
+    test('asking again returns the same financing and creates nothing', async () => {
+      const { status, body } = await call('POST', '/financing', as.kafue, { mark_id: 'ZRA-MK-000123', accept: true, consent: true });
+      assert.equal(status, 200);
+      assert.equal(body.financing_id, financingId);
+      assert.equal((await sql("SELECT count(*)::int AS n FROM financing_requests")).rows[0].n, 1);
+    });
+
+    test('ZRA-MK-000128 is declined with a reason', async () => {
+      const { body } = await call('POST', '/financing', as.ndola, { mark_id: 'ZRA-MK-000128', accept: true, consent: true });
+      assert.equal(body.state, 'declined');
+      assert.equal(body.decision.reason, 'Buyer is not tax compliant');
+    });
+
+    test('ZRA-MK-000127 is referred for review', async () => {
+      const { body } = await call('POST', '/financing', as.kafue, { mark_id: 'ZRA-MK-000127', accept: true, consent: true });
+      assert.equal(body.state, 'referred');
+    });
+
+    test('lender down: the request waits as pending_lender_decision, never approved', async () => {
+      const res = await deadLenderApi.request('POST', '/api/v1/financing', {
+        token: as.kafue, body: { mark_id: 'ZRA-MK-000125', accept: true, consent: true },
+      });
+      assert.equal(res.status, 201);
+      assert.equal(res.body.state, 'pending_lender_decision');
+      assert.equal(res.body.decision, null);
+    });
+  });
+
+  describe('Day 1', () => {
+    test('Zamtel pays the advance: 64,000 operating, 16,000 VAT; the invoice is financed', async () => {
+      await runZamtel();
+      assert.equal(await state(financingId), 'awaiting_buyer_payment');
+      assert.equal(await invoiceStatus('ZRA-MK-000123'), 'financed');
+      const { body } = await call('GET', '/wallets', as.kafue);
+      assert.equal(body.operating.balance, '64000.00');
+      assert.equal(body.vat.balance, '16000.00');
+      assert.equal(body.vat.restricted, true);
+    });
+
+    test('a repeated callback is answered 200 and changes nothing', async () => {
+      const original = delivered.find((d) => JSON.parse(d.body).idempotency_key === `${financingId}:advance_operating`);
+      const res = await fetch(`${api.base}/api/v1/callbacks/zamtel`, { method: 'POST', headers: original.headers, body: original.body });
+      assert.equal(res.status, 200);
+      assert.equal((await res.json()).duplicate, true);
+      assert.equal((await call('GET', '/wallets', as.kafue)).body.operating.balance, '64000.00');
+    });
+
+    test('a callback with a wrong signature is refused', async () => {
+      const original = delivered[0];
+      const res = await fetch(`${api.base}/api/v1/callbacks/zamtel`, {
+        method: 'POST', headers: { ...original.headers, 'X-Zamtel-Signature': 'sha256=forged' }, body: original.body,
+      });
+      assert.equal(res.status, 401);
+    });
+  });
+
+  describe('Day 60', () => {
+    test('payment needs an Idempotency-Key, and only the buyer may pay', async () => {
+      const body = { payer_wallet: 'ZM-WAL-260970000002' };
+      assert.equal((await call('POST', '/invoices/ZRA-MK-000123/payment', as.lusaka, body)).body.error.code, 'IDEMPOTENCY_KEY_REQUIRED');
+      const other = await call('POST', '/invoices/ZRA-MK-000123/payment', as.kitwe, body, { 'Idempotency-Key': 'pay-x' });
+      assert.equal(other.status, 403);
+    });
+
+    test('the buyer pays 116,000 into escrow; lender 81,600 then supplier 34,400; settled', async () => {
+      const pay = await call('POST', '/invoices/ZRA-MK-000123/payment', as.lusaka,
+        { payer_wallet: 'ZM-WAL-260970000002' }, { 'Idempotency-Key': 'pay-123' });
+      assert.equal(pay.status, 202);
+      assert.equal(pay.body.amount, '116000.00');
+      assert.equal(pay.body.simulated, true);
+      await runZamtel();
+
+      const { body } = await call('GET', `/financing/${financingId}`, as.kafue);
+      assert.equal(body.state, 'settled');
+      assert.equal(body.collected, '116000.00');
+      assert.equal(body.outstanding, '0.00');
+      assert.deepEqual(body.payouts.map((p) => [p.leg, p.amount, p.state]), [
+        ['lender_repayment', '81600.00', 'completed'],
+        ['supplier_residual', '34400.00', 'completed'],
+      ]);
+      assert.equal(body.reconciliation.balanced, true);
+      assert.deepEqual(body.reconciliation.breakdown, {
+        supplier_total: '98400.00', vat_allocated: '16000.00', lender_principal: '80000.00', lender_interest: '1600.00',
+      });
+      assert.equal(await invoiceStatus('ZRA-MK-000123'), 'settled');
+      assert.equal((await call('GET', '/wallets', as.kafue)).body.operating.balance, '98400.00');
+    });
+
+    test('a repeated buyer-payment callback pays nothing twice', async () => {
+      const original = delivered.find((d) => JSON.parse(d.body).event === 'collection.received');
+      const res = await fetch(`${api.base}/api/v1/callbacks/zamtel`, { method: 'POST', headers: original.headers, body: original.body });
+      const answer = await res.json();
+      assert.equal(res.status, 200, JSON.stringify(answer));
+      assert.equal(answer.duplicate, true);
+      assert.equal((await sql('SELECT count(*)::int AS n FROM settlement_legs')).rows[0].n, 2);
+    });
+
+    test('a settled invoice cannot be paid again', async () => {
+      const res = await call('POST', '/invoices/ZRA-MK-000123/payment', as.lusaka,
+        { payer_wallet: 'ZM-WAL-260970000002' }, { 'Idempotency-Key': 'pay-again' });
+      assert.equal(res.status, 409);
+    });
+  });
+
+  describe('views', () => {
+    test('suppliers see only their own financing; the Zamtel-Admin sees all', async () => {
+      assert.equal((await call('GET', `/financing/${financingId}`, as.ndola)).status, 404);
+      const mine = (await call('GET', '/financing', as.kafue)).body.items.map((f) => f.mark_id).sort();
+      assert.deepEqual(mine, ['ZRA-MK-000123', 'ZRA-MK-000125', 'ZRA-MK-000127']);
+      assert.equal((await call('GET', '/financing', as.zamtelAdmin)).body.items.length, 4);
+    });
+
+    test('every state change is in the audit chain, and the chain is intact', async () => {
+      const { rows } = await sql("SELECT event_type FROM audit_events WHERE mark_id = 'ZRA-MK-000123' ORDER BY event_id");
+      const events = rows.map((r) => r.event_type);
+      for (const e of ['financing_requested', 'financing_approved', 'advance_paid', 'payment_received', 'settlement_leg_completed', 'settled']) {
+        assert.ok(events.includes(e), e);
+      }
+      assert.equal((await sql('SELECT count(*)::int AS n FROM audit_first_break()')).rows[0].n, 0);
+    });
+  });
+});

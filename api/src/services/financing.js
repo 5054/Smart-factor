@@ -52,10 +52,12 @@ const quoteOf = (f) => ({
   term_days: days(f.requested_on, f.due_date),
 });
 
-export function createFinancingService({ db, repo, audit, buyer, lender, zamtel, callbackSecret, terms = DEFAULT_TERMS }) {
+export function createFinancingService({ db, repo, audit, buyer, zraAdmin, vsdc, lender, zamtel, callbackSecret, terms = DEFAULT_TERMS }) {
   // ------------------------------------------------------------ eligibility
 
   async function eligibility(runner, user, markId, lock = false) {
+    // TD-06, owned by the ZRA-Admin module: 403 without a business, 422 SUPPLIER_NOT_COMPLIANT.
+    await zraAdmin.assertCanRequestFinancing(user.businessId);
     const inv = await repo.invoiceForQuote(runner, user.businessId, markId, lock);
     if (!inv) throw new ApiError(404, 'INVOICE_NOT_FOUND', `You have no verified invoice ${markId}`);
 
@@ -65,8 +67,15 @@ export function createFinancingService({ db, repo, audit, buyer, lender, zamtel,
     if (!module2.allowed) reasons.push(module2.reason === 'INVOICE_FINANCED' ? 'ALREADY_FINANCED' : module2.reason);
     if (!reasons.includes('ALREADY_FINANCED') && (await repo.liveFinancingId(runner, inv.id))) reasons.push('ALREADY_FINANCED');
     // Module 3's own: supplier compliance (TD-06) and the 90-day term.
+    // A credit note before financing changes what can be advanced (FR-H-003). The daily
+    // job only watches invoices with money out, so check here too. No answer is not "none".
+    if (!vsdc) throw new ApiError(503, 'VSDC_UNAVAILABLE', 'Invoice checks are not configured. Try again later');
+    const notes = await vsdc.getCreditNotes(markId);
+    if (!notes.ok) throw new ApiError(503, 'VSDC_UNAVAILABLE', 'ZRA is not answering, so credit notes cannot be checked. Try again shortly');
+    if (notes.data.length > 0) reasons.push('CREDIT_NOTE_ISSUED');
+    // Module 3's own: the 90-day term (compliance was checked above).
     const own = checkEligibility({
-      status: 'buyer_confirmed', commitment: 'committed', supplier_compliance: inv.compliance_status,
+      status: 'buyer_confirmed', commitment: 'committed', supplier_compliance: 'compliant',
       today: inv.today, due_date: inv.committed_due_date, max_term_days: terms.max_term_days,
     });
     for (const reason of own.reasons) {
@@ -77,9 +86,7 @@ export function createFinancingService({ db, repo, audit, buyer, lender, zamtel,
   }
 
   function refuse(reasons) {
-    const code = reasons.includes('SUPPLIER_NON_COMPLIANT') ? 'SUPPLIER_NOT_COMPLIANT'
-      : reasons.length === 1 && reasons[0] === 'TERM_TOO_LONG' ? 'TERM_TOO_LONG'
-        : 'NOT_ELIGIBLE';
+    const code = reasons.length === 1 && reasons[0] === 'TERM_TOO_LONG' ? 'TERM_TOO_LONG' : 'NOT_ELIGIBLE';
     return new ApiError(422, code, 'This invoice can\'t be financed yet', { reasons });
   }
 
@@ -236,6 +243,10 @@ export function createFinancingService({ db, repo, audit, buyer, lender, zamtel,
       const f = await repo.liveFinancingByMarkId(client, normalizeMarkId(event.mark_id ?? ''), true);
       if (!f) throw new ApiError(422, 'NOT_FINANCED', `No financing to pay for ${event.mark_id}`);
       const amount = toNgwee(event.amount);
+      // A repeat first: the database's overpayment check runs before it sees the duplicate,
+      // so a replayed full payment would otherwise be refused instead of acknowledged.
+      // The financing row is locked, so two copies of one callback can't both get past here.
+      if (await repo.collectionRecorded(client, event.provider_ref)) return { duplicate: true, legs: [] };
 
       let collectionId;
       try {
@@ -313,7 +324,11 @@ export function createFinancingService({ db, repo, audit, buyer, lender, zamtel,
         throw new ApiError(422, 'AMOUNT_MISMATCH', `Zamtel paid ${event.amount}, expected ${kw(leg.amount_ngwee)}`);
       }
       if (leg.state === 'failed') {
-        await transition(client, audit, { ...base, to: 'pending', auditEvent: 'settlement_leg_retried', reason: 'Zamtel retried the payout' });
+        // attempts is set here, so this works with or without migration 005.
+        await transition(client, audit, {
+          ...base, to: 'pending', auditEvent: 'settlement_leg_retried', reason: 'Zamtel retried the payout',
+          fields: { attempts: leg.attempts + 1 },
+        });
       }
       await transition(client, audit, {
         ...base, to: 'completed', auditEvent: 'settlement_leg_completed', fields: { provider_ref: event.provider_ref },

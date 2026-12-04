@@ -138,6 +138,9 @@ export function createFinancingRepository({ db }) {
 
     // ------------------------------------------------- collections and legs
 
+    collectionRecorded: async (client, providerRef) =>
+      (await client.query('SELECT 1 FROM collections WHERE provider_ref = $1', [providerRef])).rowCount === 1,
+
     /** Records a buyer payment. Returns its id, or null if this provider_ref was already recorded. */
     insertCollection: async (client, { invoiceId, financingId, payerTpin, amountNgwee, providerRef, receivedAt }) =>
       (await one(client,
