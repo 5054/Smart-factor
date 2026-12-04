@@ -117,7 +117,8 @@ describe('the demo story, K116,000 from sign-up to settled', { skip }, () => {
     assert.deepEqual([o.invoices.settled, o.financing.settled, o.vat.allocated, o.vat.paid], [1, 1, expected.breakdown.vat_allocated, expected.breakdown.vat_allocated]);
     const v = await c.ok('GET', '/oversight/vat', 200, { token: as.zra });
     const kafue = v.items.find((i) => i.tpin === invoice.supplier_tpin);
-    assert.deepEqual([kafue.vat_allocated, kafue.vat_paid, kafue.outstanding, kafue.late], ['16000.00', '16000.00', '0.00', false]);
+    assert.deepEqual([kafue.vat_allocated, kafue.vat_paid, kafue.outstanding, kafue.late],
+      [expected.breakdown.vat_allocated, expected.breakdown.vat_allocated, '0.00', false]);
   });
 
   test('12. every step is in the audit log, and the hash chain is intact', async () => {

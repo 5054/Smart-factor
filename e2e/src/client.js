@@ -1,5 +1,6 @@
 // HTTP helpers for the end-to-end tests: the same calls the app makes.
 import { readFileSync } from 'node:fs';
+import { randomInt } from 'node:crypto';
 import assert from 'node:assert/strict';
 
 /** The shared K116,000 worked example every module tests against (docs/flows.md, "Shared test fixture"). */
@@ -8,10 +9,30 @@ export const FIXTURE = JSON.parse(readFileSync(new URL('../../rules-engine/fixtu
 export const day = (offset) => new Date(Date.now() + offset * 86400000).toISOString().slice(0, 10);
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
+// Money helpers, so tests derive amounts from the fixture instead of repeating figures.
+export const cents = (amount) => BigInt(String(amount).replace('.', ''));
+export const kwacha = (minor) => {
+  const negative = minor < 0n;
+  const abs = negative ? -minor : minor;
+  return `${negative ? '-' : ''}${abs / 100n}.${String(abs % 100n).padStart(2, '0')}`;
+};
+
+// Every sign-up needs a phone number that normalizePhone() accepts and that no other
+// account in this run uses. The old timestamp-plus-counter scheme repeated itself at
+// the 10th sign-up (the slice dropped the last digit); a random 7-digit tail does not.
+const usedPhones = new Set();
+export function nextPhone() {
+  let phone;
+  do {
+    phone = `+26097${String(randomInt(0, 10_000_000)).padStart(7, '0')}`;
+  } while (usedPhones.has(phone));
+  usedPhones.add(phone);
+  return phone;
+}
+
 export function client(stack) {
   // Unique per run, so the same suite can run against a long-lived stack's users.
   const stamp = `${Date.now()}`.slice(-6);
-  let phones = 0;
 
   async function call(method, path, { token, body, headers = {} } = {}) {
     const res = await fetch(`${stack.api}${path}`, {
@@ -51,8 +72,7 @@ export function client(stack) {
   /** The full sign-up a supplier or buyer goes through in the app. Returns their access token. */
   async function signUp(role, name, tpin) {
     const email = `${name}${stamp}@e2e.test`;
-    phones += 1;
-    const phone = `+26097${stamp}${phones}`.slice(0, 13);
+    const phone = nextPhone();
     const code = (await ok('POST', '/auth/email-code', 202, { body: { email, role } })).dev_code;
     assert.ok(code, 'the stack must run with AUTH_DEV_CODES=true');
     const { signup_token: st } = await ok('POST', '/auth/verify-email', 200, { body: { email, code } });

@@ -4,8 +4,13 @@
 //                       E2E_API_URL=http://localhost:4000/api/v1 E2E_VSDC_URL=http://localhost:4001
 //                       It must start from a fresh database (Mark IDs register once).
 //   TEST_DATABASE_URL   otherwise: a fresh database, the three mocks and the API are
-//                       started in this process from the repo's code (as in CI).
+//                       started in this process from the repo's code.
 //   neither             the tests are skipped.
+//
+// In-process mode also exposes the mock URLs and a switch that makes the VSDC mock
+// answer 503 (for the IR-A-006 service-down test). The scheduled jobs have no HTTP
+// route, so they are exposed as `services.jobs` for the same reason; both are null in
+// external mode and the tests that need them are skipped.
 import { createServer } from 'node:http';
 import { randomBytes } from 'node:crypto';
 
@@ -13,7 +18,7 @@ export const mode = process.env.E2E_API_URL ? 'external' : process.env.TEST_DATA
 export const skip = mode ? false : 'set TEST_DATABASE_URL (or E2E_API_URL) to run the end-to-end tests';
 // The mock VSDC has a fixed set of invoices and a Mark ID registers once, so against one
 // external database only the demo story runs; the other files need their own database.
-export const skipExternal = skip || (mode === 'external' && "in-process only: it reuses the mock's Mark IDs (run with TEST_DATABASE_URL)");
+export const skipExternal = skip || (mode === 'external' && "in-process only: it needs its own database, the mock's Mark IDs and the jobs (run with TEST_DATABASE_URL)");
 
 const listen = async (handler) => {
   const server = createServer(handler);
@@ -26,7 +31,9 @@ export async function startStack(settings = {}) {
   if (mode === 'external') {
     return {
       mode, api: process.env.E2E_API_URL.replace(/\/+$/, ''), vsdc: (process.env.E2E_VSDC_URL ?? 'http://localhost:4001').replace(/\/+$/, ''),
+      lender: process.env.E2E_LENDER_URL ?? null, zamtel: process.env.E2E_ZAMTEL_URL ?? null,
       settings: { payoutHoldDays: Number(process.env.E2E_PAYOUT_HOLD_DAYS ?? 14) },
+      services: null, setVsdcDown: null,
       close: async () => {},
     };
   }
@@ -49,7 +56,14 @@ export async function startStack(settings = {}) {
   // The mocks, with real timers: Zamtel completes payouts and calls the API back, as in the demo.
   const secret = randomBytes(24).toString('base64url');
   let apiBase = null;
-  const vsdc = await listen(createVsdcMock());
+  // The real mock, behind a tiny switch: flip it to answer 503 like an outage.
+  const vsdcApp = createVsdcMock();
+  let vsdcDown = false;
+  const vsdc = await listen((req, res) => {
+    if (!vsdcDown) return vsdcApp(req, res);
+    res.writeHead(503, { 'Content-Type': 'application/json; charset=utf-8' });
+    res.end(JSON.stringify({ error: { code: 'SERVICE_UNAVAILABLE', message: 'Simulated VSDC outage (e2e)' } }));
+  });
   const lender = await listen(createLenderMock({ referralMs: settings.referralMs ?? 1500 }));
   const zamtel = await listen(createZamtelMock({
     secret, processMs: 50, retryMs: [100, 300, 1000],
@@ -77,7 +91,10 @@ export async function startStack(settings = {}) {
   apiBase = `${api.url}/api/v1`;
 
   return {
-    mode, api: apiBase, vsdc: vsdc.url, settings: { payoutHoldDays: config.payoutHoldDays }, zamtelSecret: secret,
+    mode, api: apiBase, vsdc: vsdc.url, lender: lender.url, zamtel: zamtel.url,
+    settings: { payoutHoldDays: config.payoutHoldDays }, zamtelSecret: secret,
+    // In-process only: jobs have no HTTP trigger, and an outage needs the mock's ear.
+    services, setVsdcDown: (down) => { vsdcDown = Boolean(down); },
     async close() {
       for (const s of [api, vsdc, lender, zamtel]) await new Promise((resolve) => s.server.close(resolve));
       await db.close();

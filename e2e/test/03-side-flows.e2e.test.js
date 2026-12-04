@@ -1,7 +1,8 @@
 // The minimum test set from docs/flows.md ("Testing"), beyond the demo story and
 // the two showcase flows: rejected invoices, buyer identity, disputes, risk flags,
 // compliance, a wallet change before settlement, a repeated payment notification,
-// and SIMULATION labels. Over HTTP only.
+// a VSDC outage, SIMULATION labels, and the estimate-labelled /insights view.
+// Over HTTP only. The assistant is still a test.todo because it is not built.
 import { describe, test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHmac } from 'node:crypto';
@@ -49,6 +50,19 @@ describe('side flows', { skip }, () => {
     test('duplicate: the same invoice twice is blocked', async () => {
       const res = await submit(as.kafue.token, 'ZRA-MK-000123', '116000.00');
       assert.deepEqual([res.status, res.body.error.code], [409, 'DUPLICATE_MARK_ID']);
+    });
+
+    test('a VSDC outage is pending, not a rejection: nothing is saved, and it works once ZRA answers', async () => {
+      stack.setVsdcDown(true);
+      try {
+        const down = await submit(as.kafue.token, 'ZRA-MK-000126', '69600.00');
+        assert.deepEqual([down.status, down.body.error.code], [503, 'VSDC_UNAVAILABLE']);
+        // IR-A-006: never assume success. There is no invoice to see or retry as a rejection.
+        assert.equal((await c.call('GET', '/invoices/ZRA-MK-000126', { token: as.kafue.token })).status, 404);
+      } finally {
+        stack.setVsdcDown(false);
+      }
+      assert.equal((await submit(as.kafue.token, 'ZRA-MK-000126', '69600.00')).status, 201);
     });
   });
 
@@ -156,11 +170,37 @@ describe('side flows', { skip }, () => {
       const f = await c.ok('GET', '/financing', 200, { token: as.ndola });
       assert.ok(f.items.every((x) => x.simulated === true));
       assert.equal((await c.ok('GET', '/wallets', 200, { token: as.ndola })).simulated, true);
-      const vsdc = await fetch(`${stack.vsdc}/vsdc/invoices/ZRA-MK-000123`);
-      assert.equal(vsdc.headers.get('x-simulation'), 'ZRA-VSDC-MOCK');
+      // Every mock labels its own answers too (BR-12), not only the API's view of them.
+      const expectedHeaders = [
+        [stack.vsdc, '/vsdc/invoices/ZRA-MK-000123', 'ZRA-VSDC-MOCK'],
+        [stack.lender, '/health', 'LENDER-MOCK'],
+        [stack.zamtel, '/health', 'ZAMTEL-MOCK'],
+      ];
+      for (const [url, path, label] of expectedHeaders) {
+        assert.equal((await fetch(`${url}${path}`)).headers.get('x-simulation'), label, path);
+      }
     });
   });
 
-  test.todo('dashboards are labelled as estimates (GET /insights, #52)');
-  test.todo('the assistant refuses to approve, pay or decide tax (not built: needs a team decision)');
+  describe('insights', () => {
+    test('every figure says whether it is an estimate, and every hint says why', async () => {
+      const body = await c.ok('GET', '/insights', 200, { token: as.kafue.token });
+      assert.deepEqual([body.role, body.simulated], ['supplier', true]);
+      assert.match(body.note, /not guarantees/);
+      assert.equal(body.receivables.estimate, false);       // records on Smart-Factor, not a forecast
+      assert.equal(body.expected_receipts.estimate, true);
+      assert.equal(body.cash.estimate, true);
+      assert.equal(body.financing.estimate, true);
+      for (const hint of body.hints) assert.ok(hint.because.length > 0, hint.code);
+      assert.doesNotMatch(JSON.stringify(body), /LND-|LENDER/);   // TD-04
+
+      assert.equal((await c.ok('GET', '/insights', 200, { token: as.lusaka })).role, 'buyer');
+      assert.equal((await c.call('GET', '/insights', { token: as.zra })).status, 403);
+      assert.equal((await c.call('GET', '/insights?as_of=tomorrow', { token: as.kafue.token })).status, 400);
+    });
+  });
+
+  // Blocked, not missing: POST /assistant/ask is not built, and what it may answer is
+  // still an open team decision (DEC-04 / issue #42). Keep it visible as a todo.
+  test.todo('the assistant refuses to approve, pay or decide tax (blocked: POST /assistant/ask is not built)');
 });
