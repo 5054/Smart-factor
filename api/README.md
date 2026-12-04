@@ -114,7 +114,7 @@ A change needs a `reason` and must change something (`409 NO_CHANGE`). Each one 
 | `POST /vat/payments` | supplier | `{ amount }` + `Idempotency-Key` | `202 { payment_id, amount, status: "pending", simulated }` · `422 INSUFFICIENT_VAT_BALANCE` · `409 IDEMPOTENCY_CONFLICT` · `503 ZAMTEL_UNAVAILABLE` |
 | `GET /vat/payments` | supplier | — | `200 { items }`, newest first |
 
-- **Payout hold (FR-I-008).** Every change needs a fresh step-up code. If the supplier has an open financing due within `PAYOUT_HOLD_DAYS` (default 14), or one being paid out right now, the wallet becomes `held` and a `WALLET_CHANGED_BEFORE_SETTLEMENT` flag goes to the Zamtel-Admin. While held, nothing is sent to the wallet: the buyer can still pay, the lender is repaid, and the supplier's leg waits as `pending`. A held wallet stays held after further changes; the Zamtel-Admin's release (`POST /admin/payout-holds/{wallet_id}/release`, next PR) sends the waiting payouts with their original keys.
+- **Payout hold (FR-I-008).** Every change needs a fresh step-up code. If the supplier has an open financing due within `PAYOUT_HOLD_DAYS` (default 14), or one being paid out right now, the wallet becomes `held` and a `WALLET_CHANGED_BEFORE_SETTLEMENT` flag goes to the Zamtel-Admin. While held, nothing is sent to the wallet: the buyer can still pay, the lender is repaid, and the supplier's leg waits as `pending`. A held wallet stays held after further changes; the Zamtel-Admin's release (`POST /admin/payout-holds/{wallet_id}/release`, below) sends the waiting payouts.
 - **VAT payments** are Zamtel payouts from the VAT wallet to the ZRA tax account `ZRA-VAT-001` (SIMULATION). Available = balance minus payments still pending, checked under a lock, so two payments can't spend the same VAT. The `payout.completed` callback writes the ledger debit and a `vat_paid` audit event; a repeat changes nothing. A failed payment is retried with the same `Idempotency-Key`.
 
 ## ZRA-Admin: oversight
@@ -128,6 +128,15 @@ Each VAT item is `{ business_id, tpin, name, tpin_status, compliance_status, vat
 
 - **Late** follows the VAT return: VAT set aside in a month is due by the **18th of the next month**. Payments, completed or still on their way, cover the oldest VAT first. A supplier is late when VAT set aside before a passed 18th is still not covered; `oldest_unpaid` says which invoice and by when. `as_of` shows the list as of another day (demos, planning).
 - The VAT wallet is a set-aside, not the final VAT liability (BR-07): the VAT return decides what is owed. The list is for follow-up, not a tax assessment.
+
+## Payout holds (Zamtel-Admin)
+
+| Method and path | Roles | Body | Success |
+| --- | --- | --- | --- |
+| `GET /admin/payout-holds` | zamtel_admin | — | `200 { items }`: each held payout wallet with its supplier, the change (`from`, `to`, `step_up`) and what is `waiting` (settlement legs, Day 1 payouts) |
+| `POST /admin/payout-holds/{wallet_id}/release` | zamtel_admin | `{ reason }` | `200 { wallet, status: "active", sent, needs_reissue, not_sent, retried_by_job }` · `409 NOT_HELD` · `404` |
+
+Releasing, in one transaction: the wallet becomes `active`, a `payout_hold_released` audit event records the reason, and the open `WALLET_CHANGED_BEFORE_SETTLEMENT` flag for that wallet is resolved with the same reason. Then the payouts that waited go to the new wallet: the Day 1 operating payout of an approved financing (same keys, through `financing.disburse`) and the settlement legs still pending (their own keys). A failed leg is left to the payout-retry job. A leg Zamtel already tried with the old wallet can't go elsewhere under the same key (`IDEMPOTENCY_CONFLICT`): it is listed in `needs_reissue` for a person, not retried blindly.
 
 ## ZRA-Admin: credit-note review
 
