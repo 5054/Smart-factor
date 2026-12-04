@@ -18,7 +18,7 @@ class RoleHome extends StatelessWidget {
   Widget build(BuildContext context) {
     final profile = session.profile;
     return switch (profile.user.role) {
-      AppRole.supplier => SupplierHome(profile: profile),
+      AppRole.supplier => SupplierHome(profile: profile, financing: AppServices.of(context).financingServiceFor(profile)),
       AppRole.buyer => BuyerHome(
           service: AppServices.of(context).buyerServiceFor(profile),
           buyerName: profile.business?.name ?? 'Buyer',

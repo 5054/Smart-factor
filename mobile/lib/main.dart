@@ -15,6 +15,9 @@ import 'features/auth/presentation/signup_email_screen.dart';
 import 'features/buyer/data/buyer_service.dart';
 import 'features/buyer/data/http_buyer_service.dart';
 import 'features/buyer/data/mock_buyer_service.dart';
+import 'features/financing/data/financing_service.dart';
+import 'features/financing/data/http_financing_service.dart';
+import 'features/financing/data/mock_financing_service.dart';
 import 'features/home/role_home.dart';
 
 void main() {
@@ -29,14 +32,23 @@ void main() {
       ? mockBuyers.putIfAbsent(profile.business?.tpin ?? '', () => MockBuyerService(buyerTpin: profile.business?.tpin ?? ''))
       : HttpBuyerService(client, accessToken: auth.accessToken);
 
-  runApp(SmartFactorApp(auth: auth, buyerServiceFor: buyerServiceFor));
+  // Module 3: one simulated financing service per supplier in mock mode, so an accepted offer lasts.
+  final mockFinancing = <String, MockFinancingService>{};
+  FinancingService financingServiceFor(Profile profile) => AppConfig.useMockAuth
+      ? mockFinancing.putIfAbsent(profile.business?.tpin ?? '', MockFinancingService.new)
+      : HttpFinancingService(client, accessToken: auth.accessToken);
+
+  runApp(SmartFactorApp(auth: auth, buyerServiceFor: buyerServiceFor, financingServiceFor: financingServiceFor));
 }
 
 class SmartFactorApp extends StatelessWidget {
-  const SmartFactorApp({super.key, required this.auth, required this.buyerServiceFor});
+  const SmartFactorApp({super.key, required this.auth, required this.buyerServiceFor, this.financingServiceFor});
 
   final AuthController auth;
   final BuyerService Function(Profile profile) buyerServiceFor;
+
+  /// Defaults to the in-memory mock (tests).
+  final FinancingService Function(Profile profile)? financingServiceFor;
 
   @override
   Widget build(BuildContext context) {
@@ -44,6 +56,7 @@ class SmartFactorApp extends StatelessWidget {
       controller: auth,
       child: AppServices(
         buyerServiceFor: buyerServiceFor,
+        financingServiceFor: financingServiceFor ?? (_) => MockFinancingService(),
         child: MaterialApp(
           title: 'Smart-Factor',
           debugShowCheckedModeBanner: false,
