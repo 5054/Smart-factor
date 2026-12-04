@@ -2,7 +2,7 @@
 
 Module 2 (owner: Kelvin). Verification logic for Smart-Factor. No dependencies: it uses only Node's built-in `fetch` and test runner.
 
-> The folder location is provisional until the team leader decides where shared backend code lives.
+> A library used by the API (`api/`), as planned in [docs/backend-design.md](../docs/backend-design.md) (#17). The in-memory store here is replaced by a PostgreSQL store when the invoice and buyer routes are added (`backend-invoices-api`, `backend-buyer-api`); the rules stay in this package.
 
 ## Run the tests
 
