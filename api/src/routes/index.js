@@ -50,7 +50,8 @@ export function buildServices({ db, config, fetch = globalThis.fetch, overrides 
   });
   const invoiceRepo = createInvoiceRepository({ db });
   const audit = createAudit();
-  const invoices = createInvoiceService({ db, repo: invoiceRepo, audit, vsdc });
+  // Fraud rules (FR-I-006) raise review flags for the ZRA-Admin when an invoice is verified.
+  const invoices = createInvoiceService({ db, repo: invoiceRepo, audit, vsdc, flags: createFlags({ audit }), riskSettings: config.risk });
   // buyer.canFinance(markId) is Module 2's eligibility check for Module 3's quote.
   const buyer = createBuyerService({ db, repo: invoiceRepo, audit, invoices });
   // zraAdmin.assertCanRequestFinancing(businessId) is the TD-06 compliance check for Module 3.
