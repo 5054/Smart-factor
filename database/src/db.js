@@ -18,7 +18,8 @@ export async function sqlFiles(dir) {
   const names = (await readdir(dir)).filter((n) => n.endsWith('.sql')).sort();
   return Promise.all(
     names.map(async (name) => {
-      const sql = await readFile(join(dir, name), 'utf8');
+      // Line endings are normalised so a Windows checkout (CRLF) has the same checksum as LF.
+      const sql = (await readFile(join(dir, name), 'utf8')).replace(/\r\n/g, '\n');
       return { name, sql, checksum: createHash('sha256').update(sql).digest('hex') };
     }),
   );
