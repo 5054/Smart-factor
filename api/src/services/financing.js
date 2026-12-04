@@ -54,7 +54,7 @@ const quoteOf = (f) => ({
   term_days: days(f.requested_on, f.due_date),
 });
 
-export function createFinancingService({ db, repo, audit, flags, buyer, zraAdmin, vsdc, lender, zamtel, callbackSecret, terms = DEFAULT_TERMS }) {
+export function createFinancingService({ db, repo, audit, flags, buyer, zraAdmin, vsdc, lender, zamtel, callbackSecret, terms = DEFAULT_TERMS, onOtherPayout = async () => null }) {
   // ------------------------------------------------------------ eligibility
 
   async function eligibility(runner, user, markId, lock = false) {
@@ -199,6 +199,9 @@ export function createFinancingService({ db, repo, audit, flags, buyer, zraAdmin
     const results = [];
     for (const [purpose, [column]] of Object.entries(DAY_ONE)) {
       if (BigInt(f[column]) === 0n) continue;   // a zero-rated invoice has no VAT part
+      // A payout wallet changed close to settlement is held (FR-I-008): nothing is sent to it
+      // until the Zamtel-Admin releases the hold, which sends it again with the same key.
+      if (wallets[purpose].status === 'held') continue;
       results.push(await zamtel.payout({
         idempotency_key: `${f.id}:${purpose}`, source_account: LENDER_FUNDING_ACCOUNT,
         destination_wallet: wallets[purpose].provider_wallet_ref, amount: kw(f[column]), purpose,
@@ -301,12 +304,13 @@ export function createFinancingService({ db, repo, audit, flags, buyer, zraAdmin
           : await repo.supplierWallet(client, f.supplier_business_id, 'supplier_operating');
         const key = `${event.provider_ref}:${leg}`;
         await repo.insertLeg(client, { collectionId, leg, amountNgwee: owed.toString(), walletId: wallet.id, key });
-        legs.push({ key, leg, amount: toKwacha(owed), destination: wallet.provider_wallet_ref });
+        legs.push({ key, leg, amount: toKwacha(owed), destination: wallet.provider_wallet_ref, held: wallet.status === 'held' });
       }
       return { duplicate: false, legs };
     });
 
     for (const leg of result.legs) {
+      if (leg.held) continue;   // stays pending until the payout hold is released (FR-I-008)
       await zamtel.payout({
         idempotency_key: leg.key, source_account: ESCROW_ACCOUNT, destination_wallet: leg.destination,
         amount: leg.amount, purpose: leg.leg,
@@ -528,6 +532,8 @@ export function createFinancingService({ db, repo, audit, flags, buyer, zraAdmin
         const dayOne = /^([0-9a-f-]{36}):(advance_operating|advance_vat)$/.exec(key);
         if (dayOne) return onAdvancePayout(dayOne[1], dayOne[2], event);
         if (await repo.legByKey(db, key)) return onLegPayout(event);
+        const other = await onOtherPayout(event);   // e.g. a VAT payment (services/wallets.js)
+        if (other) return other;
         throw new ApiError(422, 'UNKNOWN_REFERENCE', `No payout with key ${key}`);
       }
       throw new ApiError(400, 'UNKNOWN_EVENT', `Unknown event ${event.event}`);

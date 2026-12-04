@@ -24,14 +24,14 @@ export function createAuthService({ repo, vsdc, mailer, sms, jwtSecret, devCodes
   const s = { ...DEFAULTS, ...settings };
 
   // ---------------------------------------------------------------- codes
-  async function sendCode(user, channel, destination) {
-    const live = await repo.latestCode(user.id, channel, 'signup');
+  async function sendCode(user, channel, destination, purpose = 'signup') {
+    const live = await repo.latestCode(user.id, channel, purpose);
     if (live && !live.expired && live.destination === destination && Number(live.age_seconds) < s.resendAfterSeconds) {
       throw new ApiError(429, 'TOO_MANY_ATTEMPTS', 'A code was just sent. Wait a minute before asking for another one');
     }
     const code = generateCode();
     await repo.createCode({
-      userId: user.id, channel, purpose: 'signup', destination,
+      userId: user.id, channel, purpose, destination,
       codeHash: hashCode(jwtSecret, user.id, channel, code), ttlSeconds: s.codeTtlSeconds,
     });
     const text = `Your Smart-Factor code is ${code}. It expires in ${s.codeTtlSeconds / 60} minutes. Never share it.`;
@@ -41,8 +41,8 @@ export function createAuthService({ repo, vsdc, mailer, sms, jwtSecret, devCodes
     return { expires_in: s.codeTtlSeconds, delivery: sent.transport, ...(devCodes ? { dev_code: code } : {}) };
   }
 
-  async function checkCode(user, channel, code, destination) {
-    const live = await repo.latestCode(user.id, channel, 'signup');
+  async function checkCode(user, channel, code, destination, purpose = 'signup') {
+    const live = await repo.latestCode(user.id, channel, purpose);
     if (!live || live.expired) throw new ApiError(401, 'CODE_EXPIRED', 'The code has expired. Ask for a new one');
     if (live.attempts >= s.maxCodeAttempts) throw new ApiError(429, 'TOO_MANY_ATTEMPTS', 'Too many wrong codes. Ask for a new one');
     const right = live.destination === destination && hashesMatch(live.code_hash, hashCode(jwtSecret, user.id, channel, code));
@@ -236,6 +236,23 @@ export function createAuthService({ repo, vsdc, mailer, sms, jwtSecret, devCodes
       const profile = await repo.profile(userId);
       if (!profile || profile.status !== 'active') throw new ApiError(401, 'UNAUTHENTICATED', 'Sign in again');
       return toMe(profile);
+    },
+
+    /**
+     * Step-up verification for a risky change (e.g. the payout wallet, FR-I-008): an SMS code to the
+     * account's verified phone. SIMULATED through the Africa's Talking sandbox.
+     */
+    async sendStepUpCode(userId) {
+      const user = await repo.findUserById(userId);
+      if (!user?.phone) throw new ApiError(409, 'PHONE_NOT_VERIFIED', 'This account has no verified phone number');
+      return { ...(await sendCode(user, 'sms', user.phone, 'step_up')), simulated: true };
+    },
+
+    /** Checks and uses up a step-up code. Throws CODE_INVALID, CODE_EXPIRED or TOO_MANY_ATTEMPTS. */
+    async checkStepUpCode(userId, code) {
+      const user = await repo.findUserById(userId);
+      if (!user?.phone) throw new ApiError(409, 'PHONE_NOT_VERIFIED', 'This account has no verified phone number');
+      await checkCode(user, 'sms', code, user.phone, 'step_up');
     },
 
     /** For the sign-up middleware: the pending user behind a sign-up token. */
