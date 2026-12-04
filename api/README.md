@@ -114,6 +114,7 @@ A change needs a `reason` and must change something (`409 NO_CHANGE`). Each one 
 
 - **Payout hold (FR-I-008).** Every change needs a fresh step-up code. If the supplier has an open financing due within `PAYOUT_HOLD_DAYS` (default 14), or one being paid out right now, the wallet becomes `held` and a `WALLET_CHANGED_BEFORE_SETTLEMENT` flag goes to the Zamtel-Admin. While held, nothing is sent to the wallet: the buyer can still pay, the lender is repaid, and the supplier's leg waits as `pending`. A held wallet stays held after further changes; the Zamtel-Admin's release (`POST /admin/payout-holds/{wallet_id}/release`, next PR) sends the waiting payouts with their original keys.
 - **VAT payments** are Zamtel payouts from the VAT wallet to the ZRA tax account `ZRA-VAT-001` (SIMULATION). Available = balance minus payments still pending, checked under a lock, so two payments can't spend the same VAT. The `payout.completed` callback writes the ledger debit and a `vat_paid` audit event; a repeat changes nothing. A failed payment is retried with the same `Idempotency-Key`.
+
 ## Zamtel-Admin: lending, escrow and accounts
 
 | Method and path | Roles | Body / query | Success |
