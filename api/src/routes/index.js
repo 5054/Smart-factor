@@ -40,6 +40,9 @@ import { creditNoteReviewRoutes } from './credit-note-reviews.js';
 import { createWalletService } from '../services/wallets.js';
 import { createWalletRepository } from '../repositories/wallets.js';
 import { walletRoutes } from './wallets.js';
+import { createAuditLogService } from '../services/audit-log.js';
+import { createAuditLogRepository } from '../repositories/audit-log.js';
+import { auditRoutes } from './audit.js';
 import { zraAdminRoutes } from './admin-zra.js';
 import { authProtectedRoutes, authPublicRoutes } from './auth.js';
 import { invoiceRoutes } from './invoices.js';
@@ -93,6 +96,8 @@ export function buildServices({ db, config, fetch = globalThis.fetch, overrides 
   };
   // Review flags for both admin dashboards (Kondwani). Raised through lib/flags.js.
   const flags = createFlagService({ db, repo: createFlagRepository({ db }), audit });
+  // The audit log and its chain check for both admin dashboards (§3.5).
+  const auditLog = createAuditLogService({ repo: createAuditLogRepository({ db }) });
   // The ZRA-Admin's oversight dashboard: totals and VAT per supplier (§3.5).
   const oversight = createOversightService({ repo: createOversightRepository({ db }) });
   // Business insights for suppliers and buyers: simple rules, estimates labelled (FR-K).
@@ -103,7 +108,7 @@ export function buildServices({ db, config, fetch = globalThis.fetch, overrides 
   const creditNoteReviews = createCreditNoteReviewService({
     db, repo: createCreditNoteReviewRepository({ db }), audit, financing, financingRepo,
   });
-  return { auth, invoices, buyer, zraAdmin, financing, jobs, flags, wallets, oversight, insights, creditNoteReviews, payoutHolds };
+  return { auth, invoices, buyer, zraAdmin, financing, jobs, flags, wallets, oversight, insights, creditNoteReviews, payoutHolds, auditLog };
 }
 
 const noDatabase = (_req, _res, next) => next(new ApiError(503, 'DATABASE_UNAVAILABLE', 'The database is not configured'));
@@ -118,6 +123,7 @@ export function mountPublicRoutes(router, { services, config }) {
 /** Routes behind the access token. */
 export function mountProtectedRoutes(router, { services }) {
   if (!services) return router.use(['/me', '/invoices', '/buyer', '/admin', '/financing', '/wallets', '/flags', '/vat', '/supplier', '/oversight', '/insights'], noDatabase);
+  if (!services) return router.use(['/me', '/invoices', '/buyer', '/admin', '/financing', '/wallets', '/flags', '/vat', '/supplier', '/oversight', '/audit'], noDatabase);
   router.use(authProtectedRoutes({ auth: services.auth }));
   router.use(invoiceRoutes({ invoices: services.invoices, buyer: services.buyer }));
   router.use(zraAdminRoutes({ zraAdmin: services.zraAdmin, creditNoteCheck: services.jobs.creditNotes }));
@@ -126,6 +132,7 @@ export function mountProtectedRoutes(router, { services }) {
   router.use(walletRoutes({ wallets: services.wallets }));
   router.use(oversightRoutes({ oversight: services.oversight }));
   router.use(insightRoutes({ insights: services.insights }));
+  router.use(auditRoutes({ auditLog: services.auditLog }));
   router.use(payoutHoldRoutes({ payoutHolds: services.payoutHolds }));
   router.use(creditNoteReviewRoutes({ creditNoteReviews: services.creditNoteReviews }));
 }
