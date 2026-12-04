@@ -33,6 +33,9 @@ import { createNotificationService } from '../services/notifications.js';
 import { createNotificationRepository } from '../repositories/notifications.js';
 import { notificationRoutes } from './notifications.js';
 import { createVatReminderJob } from '../jobs/vat-reminder.js';
+import { createPayoutHoldService } from '../services/payout-holds.js';
+import { createPayoutHoldRepository } from '../repositories/payout-holds.js';
+import { payoutHoldRoutes } from './payout-holds.js';
 import { createCreditNoteReviewService } from '../services/credit-note-reviews.js';
 import { createCreditNoteReviewRepository } from '../repositories/credit-note-reviews.js';
 import { creditNoteReviewRoutes } from './credit-note-reviews.js';
@@ -98,11 +101,13 @@ export function buildServices({ db, config, fetch = globalThis.fetch, overrides 
   // The ZRA-Admin's oversight dashboard: totals and VAT per supplier (§3.5).
   const oversight = createOversightService({ repo: createOversightRepository({ db }) });
   const notifications = createNotificationService({ repo: createNotificationRepository({ db }) });
+  // Payout holds (FR-I-008): the Zamtel-Admin releases a held payout wallet and the waiting payouts go out.
+  const payoutHolds = createPayoutHoldService({ db, repo: createPayoutHoldRepository({ db }), audit, financing, zamtel });
   // The ZRA-Admin's decision after a credit note on a financed invoice: unfreeze and settle (flows.md).
   const creditNoteReviews = createCreditNoteReviewService({
     db, repo: createCreditNoteReviewRepository({ db }), audit, financing, financingRepo,
   });
-  return { auth, invoices, buyer, zraAdmin, financing, jobs, flags, wallets, oversight, notifications, creditNoteReviews };
+  return { auth, invoices, buyer, zraAdmin, financing, jobs, flags, wallets, oversight, notifications, creditNoteReviews, payoutHolds };
 }
 
 const noDatabase = (_req, _res, next) => next(new ApiError(503, 'DATABASE_UNAVAILABLE', 'The database is not configured'));
@@ -125,5 +130,6 @@ export function mountProtectedRoutes(router, { services }) {
   router.use(walletRoutes({ wallets: services.wallets }));
   router.use(oversightRoutes({ oversight: services.oversight }));
   router.use(notificationRoutes({ notifications: services.notifications }));
+  router.use(payoutHoldRoutes({ payoutHolds: services.payoutHolds }));
   router.use(creditNoteReviewRoutes({ creditNoteReviews: services.creditNoteReviews }));
 }
