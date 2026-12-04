@@ -47,7 +47,20 @@ The tests need the Docker database running; they never touch your development da
 - `buyer_decisions`: every buyer decision, oldest first. Append-only. Only an active buyer whose business TPIN is the invoice's buyer TPIN can decide (FR-B-003), and not after committing.
 - `buyer_commitments`: one per invoice, never changed. Must follow a confirmed latest decision, for exactly the ZRA total, with a due date not in the past.
 
-Still to come: `financing_requests`, `wallets`, `wallet_transactions`, `collections` and `settlement_legs`; `status_transitions`, `flags` and `audit_events`; row-level security.
+| `003_financing.sql` | `consents`, `financing_requests`, `wallets`, `wallet_transactions` (+ `wallet_balances` view), `collections`, `settlement_legs` |
+
+**003** follows `financing-design.md` sections 1-5 and uses the rules engine's names (states, `lender_repayment` / `supplier_residual`, `<provider_ref>:<leg>` keys). The database refuses:
+
+- figures that don't add up (operating + VAT = advance, advance + interest = repayment), a term over `max_term_days`, or a due date other than the buyer's committed one;
+- a request for an invoice that isn't buyer-confirmed and committed, from a non-compliant supplier (TD-06), or without live consent to share it with the lender;
+- a second live request for the same invoice (BR-02); a declined or failed one can be retried;
+- debiting the VAT wallet for anything but VAT (BR-06), a supplier wallet or the escrow going below zero, paying into a held or closed wallet;
+- a payment from anyone but the invoice's buyer, a repeated `provider_ref`, or collecting more than the invoice total (OVERPAYMENT);
+- payout legs to the wrong kind of wallet, legs adding up to more than the payment, the lender getting more than the repayment, a wrong idempotency key, completing without Zamtel's reference or into a held wallet, and any leg move other than `pending → completed / failed`, `failed → pending` (one more attempt).
+
+`consents` isn't in the design: it records the supplier's agreement to share the invoice with the lender (FR-E-004).
+
+Still to come: `status_transitions`, `flags` and `audit_events` (with Kondwani); row-level security.
 
 ## Seeded accounts
 
