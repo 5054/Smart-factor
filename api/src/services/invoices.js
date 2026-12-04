@@ -6,6 +6,7 @@ import { toKwacha, toNgwee } from '../../../rules-engine/src/money.js';
 import { ApiError } from '../middleware/errors.js';
 import { decodeCursor, page } from '../lib/cursor.js';
 import { transition } from '../lib/transitions.js';
+import { unusualValue } from '../lib/fraud-rules.js';
 
 // Slice 2: a supplier adds an invoice and sees it verified against ZRA
 // (docs/backend-design.md §3.2 and §4, "POST /invoices"). The checks come from
@@ -26,7 +27,7 @@ const REJECTIONS = {
   DETAILS_MISMATCH: [422, 'MISMATCH', null],
 };
 
-export function createInvoiceService({ db, repo, audit, vsdc }) {
+export function createInvoiceService({ db, repo, audit, vsdc, flags = null, riskSettings = {} }) {
   const scopeOf = (user) => (ADMIN_ROLES.has(user.role) ? 'admin' : user.role);
 
   async function lookup(markId) {
@@ -84,6 +85,16 @@ export function createInvoiceService({ db, repo, audit, vsdc }) {
             vsdc_record: JSON.stringify(lookupData),
           },
         });
+        // FR-I-006: far above this supplier's usual invoices? Flag it for the ZRA-Admin; never reject it.
+        const unusual = flags && await unusualValue(client, {
+          invoiceId: row.id, supplierBusinessId: business.id, totalNgwee: toNgwee(lookupData.gross_amount).toString(),
+        }, riskSettings);
+        if (unusual) {
+          await flags.raise(client, {
+            rule_code: 'UNUSUAL_VALUE', assigned_role: 'zra_admin', mark_id: markId, invoice_id: row.id, request_id: requestId,
+            details: { ...unusual, simulated: true },
+          });
+        }
       } else {
         await transition(client, audit, {
           entity: 'invoice', id: row.id, to: 'verification_failed', actor, auditEvent: 'invoice_rejected', markId, requestId,
