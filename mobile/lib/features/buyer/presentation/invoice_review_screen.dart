@@ -11,14 +11,10 @@ class InvoiceReviewScreen extends StatefulWidget {
     super.key,
     required this.service,
     required this.invoice,
-    required this.buyerTpin,
-    required this.buyerName,
   });
 
   final BuyerService service;
   final BuyerInvoice invoice;
-  final String buyerTpin;
-  final String buyerName;
 
   @override
   State<InvoiceReviewScreen> createState() => _InvoiceReviewScreenState();
@@ -45,11 +41,7 @@ class _InvoiceReviewScreenState extends State<InvoiceReviewScreen> {
   }
 
   Future<void> _confirmDelivery() async {
-    await _run(() => widget.service.confirmDelivery(
-          _invoice.markId,
-          buyerTpin: widget.buyerTpin,
-          decidedBy: widget.buyerName,
-        ));
+    await _run(() => widget.service.confirmDelivery(_invoice.markId));
     if (_invoice.decision == BuyerDecision.deliveryConfirmed) {
       await _commitToPay();
     }
@@ -78,11 +70,7 @@ class _InvoiceReviewScreenState extends State<InvoiceReviewScreen> {
       ),
     );
     if (yes != true) return;
-    await _run(() => widget.service.commitToPay(
-          _invoice.markId,
-          buyerTpin: widget.buyerTpin,
-          decidedBy: widget.buyerName,
-        ));
+    await _run(() => widget.service.commitToPay(_invoice.markId));
   }
 
   Future<void> _dispute() async {
@@ -92,12 +80,7 @@ class _InvoiceReviewScreenState extends State<InvoiceReviewScreen> {
       action: 'Dispute',
     );
     if (reason == null) return;
-    await _run(() => widget.service.dispute(
-          _invoice.markId,
-          buyerTpin: widget.buyerTpin,
-          decidedBy: widget.buyerName,
-          reason: reason,
-        ));
+    await _run(() => widget.service.dispute(_invoice.markId, reason: reason));
   }
 
   Future<void> _askQuestion() async {
@@ -107,12 +90,7 @@ class _InvoiceReviewScreenState extends State<InvoiceReviewScreen> {
       action: 'Send',
     );
     if (question == null) return;
-    await _run(() => widget.service.askQuestion(
-          _invoice.markId,
-          buyerTpin: widget.buyerTpin,
-          decidedBy: widget.buyerName,
-          question: question,
-        ));
+    await _run(() => widget.service.askQuestion(_invoice.markId, question: question));
   }
 
   Future<String?> _askText({
@@ -176,8 +154,7 @@ class _InvoiceReviewScreenState extends State<InvoiceReviewScreen> {
           _row('Total', formatKwacha(inv.grossAmount), bold: true),
           const Divider(),
           _row('Status', decision.label, bold: true),
-          if (inv.decidedBy != null && inv.decidedAt != null)
-            _row('Recorded', '${inv.decidedBy}, ${_time(inv.decidedAt!)}'),
+          if (inv.decidedAt != null) _row('Recorded', _time(inv.decidedAt!)),
           if (inv.note != null) _row('Note', inv.note!),
           if (_error != null) ...[
             const SizedBox(height: 12),

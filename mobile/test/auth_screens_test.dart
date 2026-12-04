@@ -6,6 +6,7 @@ import 'package:smart_factor/features/auth/data/mock_auth_api.dart';
 import 'package:smart_factor/features/auth/data/token_store.dart';
 import 'package:smart_factor/features/auth/presentation/login_screen.dart';
 import 'package:smart_factor/features/auth/presentation/signup_email_screen.dart';
+import 'package:smart_factor/features/buyer/data/mock_buyer_service.dart';
 import 'package:smart_factor/features/buyer/presentation/buyer_home.dart';
 import 'package:smart_factor/features/supplier/presentation/supplier_home.dart';
 import 'package:smart_factor/main.dart';
@@ -21,7 +22,10 @@ void main() {
     api = MockAuthApi();
     auth = AuthController(api: api, store: MemoryTokenStore());
     await auth.restore();
-    await tester.pumpWidget(SmartFactorApp(auth: auth));
+    await tester.pumpWidget(SmartFactorApp(
+      auth: auth,
+      buyerServiceFor: (profile) => MockBuyerService(buyerTpin: profile.business?.tpin ?? ''),
+    ));
     await tester.pumpAndSettle();
   }
 

@@ -1,9 +1,9 @@
 import 'package:flutter/material.dart';
 
+import '../../core/app_services.dart';
 import '../../core/roles.dart';
 import '../admin/presentation/admin_home.dart';
 import '../auth/data/auth_models.dart';
-import '../buyer/data/mock_buyer_service.dart';
 import '../buyer/presentation/buyer_home.dart';
 import '../supplier/presentation/supplier_home.dart';
 import 'account_button.dart';
@@ -14,17 +14,13 @@ class RoleHome extends StatelessWidget {
 
   final Session session;
 
-  // Buyer invoices are still simulated (Module 2); one service per app run keeps decisions.
-  static final _buyerService = MockBuyerService();
-
   @override
   Widget build(BuildContext context) {
     final profile = session.profile;
     return switch (profile.user.role) {
       AppRole.supplier => SupplierHome(profile: profile),
       AppRole.buyer => BuyerHome(
-          service: _buyerService,
-          buyerTpin: profile.business?.tpin ?? '',
+          service: AppServices.of(context).buyerServiceFor(profile),
           buyerName: profile.business?.name ?? 'Buyer',
           actions: const [AccountButton()],
         ),

@@ -7,20 +7,17 @@ import 'simulation_badge.dart';
 
 /// Buyer dashboard (Module 2): invoices suppliers have sent to this buyer.
 ///
-/// [buyerTpin] and [buyerName] come from the signed-in user's sign-up TPIN
-/// check. Until auth provides them, pass a sample buyer such as
-/// 1000000002 (Lusaka Demo Holdings Plc).
+/// [service] knows the signed-in buyer; [buyerName] is their business name,
+/// shown as the title.
 class BuyerHome extends StatefulWidget {
   const BuyerHome({
     super.key,
     required this.service,
-    required this.buyerTpin,
     required this.buyerName,
     this.actions = const [],
   });
 
   final BuyerService service;
-  final String buyerTpin;
   final String buyerName;
 
   /// Extra app-bar actions after the SIMULATION badge, e.g. the account button.
@@ -40,7 +37,17 @@ class _BuyerHomeState extends State<BuyerHome> {
   }
 
   void _load() {
-    _invoices = widget.service.invoicesFor(widget.buyerTpin);
+    _invoices = widget.service.invoices();
+  }
+
+  /// Pull to refresh: suppliers add invoices at any time.
+  Future<void> _refresh() async {
+    setState(_load);
+    try {
+      await _invoices;
+    } catch (_) {
+      // Shown by the FutureBuilder.
+    }
   }
 
   Future<void> _open(BuyerInvoice invoice) async {
@@ -48,8 +55,6 @@ class _BuyerHomeState extends State<BuyerHome> {
       builder: (_) => InvoiceReviewScreen(
         service: widget.service,
         invoice: invoice,
-        buyerTpin: widget.buyerTpin,
-        buyerName: widget.buyerName,
       ),
     ));
     if (mounted) setState(_load);
@@ -75,14 +80,25 @@ class _BuyerHomeState extends State<BuyerHome> {
             return const Center(child: CircularProgressIndicator());
           }
           if (snapshot.hasError) {
-            return Center(child: Text('Could not load invoices: ${snapshot.error}'));
+            return Center(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text('Could not load invoices: ${snapshot.error}', textAlign: TextAlign.center),
+                  const SizedBox(height: 12),
+                  OutlinedButton(onPressed: () => setState(_load), child: const Text('Try again')),
+                ],
+              ),
+            );
           }
           final invoices = snapshot.data!;
           if (invoices.isEmpty) {
             return const Center(child: Text('No invoices waiting for you.'));
           }
           final waiting = invoices.where((i) => i.decision.needsAction).length;
-          return ListView(
+          return RefreshIndicator(
+            onRefresh: _refresh,
+            child: ListView(
             children: [
               Padding(
                 padding: const EdgeInsets.all(16),
@@ -102,6 +118,7 @@ class _BuyerHomeState extends State<BuyerHome> {
                   onTap: () => _open(invoice),
                 ),
             ],
+            ),
           );
         },
       ),
