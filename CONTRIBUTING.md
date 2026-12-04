@@ -10,11 +10,11 @@ The **team leader (George, @5054)** decides scope, branch structure, workflow, t
 ## Rules everyone follows
 
 - **Never push directly to `main`, `frontend` or `backend`.** All three are protected.
-- App work (`mobile/`): branch from `frontend` as `frontend/<task>`, and open the pull request into **`frontend`**.
-- Server work (`rules-engine/`, `mock-services/`, database, auth API): branch from `backend` as `backend/<task>`, and open the pull request into **`backend`**.
+- App work (`mobile/`): branch from `frontend` as `frontend-<task>`, and open the pull request into **`frontend`**.
+- Server work (`rules-engine/`, `mock-services/`, database, auth API): branch from `backend` as `backend-<task>`, and open the pull request into **`backend`**.
 - Only the team leader merges `frontend` and `backend` into `main`. Docs-only pull requests go straight into `main`.
 - A pull request is merged after one teammate approves it (not the author) and Rhoda has tested it.
-- Bug fixes use the same pattern, e.g. `backend/fix-tpin-check` or `frontend/fix-otp-timer`.
+- Bug fixes use the same pattern, e.g. `backend-fix-tpin-check` or `frontend-fix-otp-timer`.
 - Keep pull requests small (one screen, one endpoint or one rule at a time).
 - Resolve every review comment before merge.
 - No video files in Git; share recordings through the team Google Drive folder.
@@ -44,11 +44,11 @@ chore: bump dependencies
 
 ```bash
 git fetch origin
-git checkout -b backend/<task> origin/backend      # or frontend/<task> origin/frontend
+git checkout -b backend-<task> origin/backend      # or frontend-<task> origin/frontend
 # ...work...
 git merge origin/backend      # keep your branch current
 git add -A && git commit -m "feat: ..."
-git push -u origin backend/<task>
+git push -u origin backend-<task>
 ```
 
 When the task is ready, open a pull request from your task branch into `backend` (or `frontend`) and request a review from any teammate. The task branch is deleted after it is merged.
