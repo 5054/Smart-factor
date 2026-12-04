@@ -153,6 +153,14 @@ describe('financing end to end (PostgreSQL)', { skip: url ? false : 'set TEST_DA
       assert.equal(body.error.code, 'SUPPLIER_NOT_COMPLIANT');
     });
 
+    test('a supplier whose TPIN the ZRA-Admin rejected gets 422 TPIN_REJECTED', async () => {
+      await sql("UPDATE businesses SET tpin_status = 'rejected' WHERE tpin = '1000000001'");
+      const { status, body } = await call('POST', '/financing/quote', as.kafue, { mark_id: 'ZRA-MK-000123' });
+      await sql("UPDATE businesses SET tpin_status = 'verified' WHERE tpin = '1000000001'");
+      assert.equal(status, 422);
+      assert.equal(body.error.code, 'TPIN_REJECTED');
+    });
+
     test("another supplier's invoice is not found; buyers can't ask", async () => {
       assert.equal((await call('POST', '/financing/quote', as.ndola, { mark_id: 'ZRA-MK-000123' })).status, 404);
       assert.equal((await call('POST', '/financing/quote', as.lusaka, { mark_id: 'ZRA-MK-000123' })).status, 403);
