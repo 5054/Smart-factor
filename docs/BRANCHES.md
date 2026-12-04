@@ -23,9 +23,9 @@ backend ───┘
 Several people share `frontend` and `backend`, so nobody pushes to them directly. Each piece of work gets a short-lived branch that is deleted after merging:
 
 ```
-frontend/<task>  →  pull request  →  frontend  ┐
+frontend-<task>  →  pull request  →  frontend  ┐
                                                ├→  pull request  →  main
-backend/<task>   →  pull request  →  backend   ┘   (leader only,
+backend-<task>   →  pull request  →  backend   ┘   (leader only,
                                                     Rhoda has tested)
 ```
 
@@ -33,14 +33,16 @@ Examples:
 
 | Task branch | Merges into |
 | --- | --- |
-| `frontend/signup` | `frontend` |
-| `frontend/buyer-confirm` | `frontend` |
-| `frontend/financing-offer` | `frontend` |
-| `backend/rules-engine` | `backend` |
-| `backend/mock-zamtel` | `backend` |
-| `backend/audit-log` | `backend` |
+| `frontend-signup` | `frontend` |
+| `frontend-buyer-confirm` | `frontend` |
+| `frontend-financing-offer` | `frontend` |
+| `backend-rules-engine` | `backend` |
+| `backend-mock-zamtel` | `backend` |
+| `backend-audit-log` | `backend` |
 
-1. Branch from `frontend` or `backend`, named `frontend/<task>` or `backend/<task>`.
+> **Why a hyphen?** Git can't create `backend/<task>` while a branch called `backend` exists (GitHub refuses the push: *cannot lock ref*). Docs branches can keep `docs/<topic>`, because there is no `docs` branch.
+
+1. Branch from `frontend` or `backend`, named `frontend-<task>` or `backend-<task>` (a hyphen, not a slash).
 2. Keep it small: one screen, one endpoint or one rule.
 3. Open a pull request into `frontend` or `backend`. The team leader approves.
 4. Rhoda tests `frontend` and `backend` together before a release.
