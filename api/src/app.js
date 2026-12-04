@@ -1,0 +1,34 @@
+import express from 'express';
+import { requestId } from './middleware/request-id.js';
+import { authenticate } from './middleware/auth.js';
+import { errorHandler, notFoundHandler } from './middleware/errors.js';
+import { healthRoutes } from './routes/health.js';
+
+export const API_PREFIX = '/api/v1';
+
+/**
+ * Builds the Express app without starting it, so tests can drive it directly.
+ *
+ * @param config  from loadConfig()
+ * @param db      from createDb(), or null when no DATABASE_URL is set
+ * @param fetch   injectable for tests
+ * @param mount   registers the protected routes: mount(router, { db, config }).
+ *                Every route on that router already has a verified req.user.
+ */
+export function createApp({ config, db = null, fetch = globalThis.fetch, mount = () => {} }) {
+  const app = express();
+  app.disable('x-powered-by');
+  app.use(requestId);
+  app.use(express.json({ limit: '100kb' }));
+
+  app.use(API_PREFIX, healthRoutes({ db, services: config.services, fetch }));
+
+  const protectedRoutes = express.Router();
+  protectedRoutes.use(authenticate({ jwtSecret: config.jwtSecret }));
+  mount(protectedRoutes, { db, config });
+  app.use(API_PREFIX, protectedRoutes);
+
+  app.use(notFoundHandler);
+  app.use(errorHandler);
+  return app;
+}
