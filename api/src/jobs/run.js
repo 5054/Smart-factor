@@ -13,9 +13,9 @@ if (!config.databaseUrl) {
 const db = createDb({ connectionString: config.databaseUrl });
 const { jobs } = buildServices({ db, config });
 
-const job = { 'credit-notes': jobs.creditNotes }[name];
+const job = { 'credit-notes': jobs.creditNotes, 'vat-reminder': jobs.vatReminder }[name];
 if (!job) {
-  console.error(`Unknown job "${name}". Known: credit-notes`);
+  console.error(`Unknown job "${name}". Known: credit-notes, vat-reminder`);
   await db.close();
   process.exit(1);
 }

@@ -24,4 +24,5 @@ app.listen(config.port, () => {
 // Scheduled jobs. Set JOBS_ENABLED=false to run them only by hand (npm run job:credit-notes).
 if (services && config.jobs.enabled) {
   scheduleDaily({ name: 'credit-notes', at: config.jobs.creditNotesAt, run: () => services.jobs.creditNotes.run() });
+  scheduleDaily({ name: 'vat-reminder', at: config.jobs.vatReminderAt, run: () => services.jobs.vatReminder.run() });
 }

@@ -131,6 +131,29 @@ A flag is `{ id, rule_code, status, assigned_role, mark_id, invoice_id, financin
 - Only the role a flag is assigned to records its outcome (`403` otherwise). An open flag is resolved once (`409 FLAG_ALREADY_RESOLVED` after that), and each resolution writes a `flag_resolved` audit event.
 - Resolving records the review. It doesn't unfreeze an invoice, release a hold or move money: those go through their own steps.
 
+## Notifications
+
+| Method and path | Roles | Query | Success |
+| --- | --- | --- | --- |
+| `GET /notifications` | every role | `?unread=true\|false&limit=&cursor=` | `200 { items, next_cursor, unread_count }`, newest first |
+| `POST /notifications/{id}/read` | every role | — | `200 { id, read: true, unread_count }` · `404` for someone else's |
+| `POST /notifications/read-all` | every role | — | `200 { marked, unread_count }` |
+
+A notification is `{ id, kind, title, body, mark_id, data, created_at, read }`. Suppliers and buyers see their business's; each admin sees their role's. Read state is per user.
+
+They are made from audit events: `lib/audit.js` calls `lib/notify.js` after each event, **in the same transaction**, so nothing is announced that was rolled back, and each one links to its event. The rules in `notify.js` say who hears about what:
+
+| Event | Who | Kind |
+| --- | --- | --- |
+| `invoice_verified` | buyer | `invoice_to_review` |
+| `buyer_confirmed`, `buyer_disputed`, `buyer_clarification_requested`, `buyer_committed` | supplier | `buyer_confirmed`, `buyer_disputed`, `buyer_question`, `buyer_committed` |
+| `financing_approved`, `financing_declined`, `financing_referred`, `financing_failed` | supplier | `financing_approved`, `financing_declined`, `financing_under_review`, `financing_failed` |
+| `advance_paid`, `payment_received`, `invoice_frozen`, `vat_paid` | supplier | `advance_paid`, `buyer_paid`, `invoice_on_hold`, `vat_paid` |
+| `settled`, `financing_overdue` | supplier and buyer | `settled`, `payment_overdue` |
+| `flag_raised` | the flag's admin role | `flag_raised` |
+
+The lender is never named (TD-04). To notify about a new event, add a rule there.
+
 ## Scheduled jobs
 
 Jobs live in `src/jobs/` and are scheduled by `server.js` (`JOBS_ENABLED=false` turns that off). Each is safe to run twice.
@@ -138,8 +161,9 @@ Jobs live in `src/jobs/` and are scheduled by `server.js` (`JOBS_ENABLED=false` 
 | Job | When | What it does |
 | --- | --- | --- |
 | Credit-note check | Daily at `CREDIT_NOTE_CHECK_AT` (06:30, server time) | For every financed, overdue or frozen invoice, asks the VSDC for credit notes. For each new one: records `credit_note_detected`, freezes the invoice (`financed → frozen`), puts the open financing on hold, recalculates the exposure with `applyCreditNotes`, and raises a `CREDIT_NOTE_AFTER_ADVANCE` flag for the ZRA-Admin. A VSDC outage skips the invoice until the next run. |
+| VAT reminder | Daily at `VAT_REMINDER_AT` (08:00); sends on `VAT_REMINDER_DAY` (the 15th) | Every supplier with VAT available in their VAT wallet (balance minus payments on their way) gets a `vat_reminder` notification to pay before the 18th. Once per supplier per month, however often it runs. `run({ asOf })` runs it as of another day. |
 
-Run one by hand (a demo, or after an outage): `npm run job:credit-notes`. It prints what it did.
+Run one by hand (a demo, or after an outage): `npm run job:credit-notes` or `npm run job:vat-reminder`. It prints what it did.
 
 The job raises its flag through `flags.raise()` (`src/lib/flags.js`) into the `flags` table. A second credit note on an invoice whose flag is still open merges into that flag: its ID is added to `details.credit_notes`, `details.impact` is replaced with the latest figures, and a `flag_updated` audit event is written (`flag_raised` when a flag opens). Once the flag is resolved, the next credit note opens a new one. Only open flags are sent to the lender as `platform_checks.fraud_flags`.
 

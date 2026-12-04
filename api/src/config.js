@@ -39,6 +39,9 @@ export function loadConfig(env = process.env) {
     jobs: Object.freeze({
       enabled: env.JOBS_ENABLED !== 'false',
       creditNotesAt: env.CREDIT_NOTE_CHECK_AT || '06:30',
+      // The VAT reminder runs daily at this time and sends on VAT_REMINDER_DAY (the 15th: VAT is due by the 18th).
+      vatReminderAt: env.VAT_REMINDER_AT || '08:00',
+      vatReminderDay: toPositiveInt(env.VAT_REMINDER_DAY, 15),
     }),
   });
 }

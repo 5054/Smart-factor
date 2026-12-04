@@ -43,6 +43,7 @@ The tests need the Docker database running; they never touch your development da
 | `004_audit.sql` | `status_transitions`, `audit_events` (hash-chained) + `audit_first_break()` |
 | `006_flags.sql` | `flags`: review flags for the two admin roles |
 | `007_vat_payments.sql` | `vat_payments`: VAT paid from the supplier's VAT wallet |
+| `008_notifications.sql` | `notifications` (to a business or an admin role), `notification_reads` (per user) |
 
 **002** follows `financing-design.md` section 4, split to match Kelvin's records in `buyer-verification/`, so its in-memory store moves to PostgreSQL one-to-one:
 
@@ -78,6 +79,8 @@ The tests need the Docker database running; they never touch your development da
 - only from the business's own `supplier_vat` wallet; one payment per `(business_id, idempotency_key)`;
 - `pending → completed | failed`, `failed → pending` (a retry); a completed payment needs Zamtel's reference and is final; amount, wallet and key never change; never deleted.
 - The money is the ledger line: one `wallet_transactions` debit (`vat_payment`) when it completes.
+
+**008** holds in-app notifications (`GET /notifications`). Each goes to exactly one recipient: a business (all its users) or an admin role. Most are made from an audit event in the same transaction and link to it (`event_id`), one per event and recipient. Append-only; read state is per user in `notification_reads`.
 
 Still to come: row-level security.
 
