@@ -3,8 +3,9 @@ import { decodeCursor, page } from '../lib/cursor.js';
 
 // The ZRA-Admin's TPIN and compliance screen (docs/backend-design.md §3.5,
 // TD-06): list businesses with what the VSDC says now, and set a business's
-// TPIN or compliance status with a reason. A non-compliant supplier can't
-// request new financing; Module 3 asks assertCanRequestFinancing().
+// TPIN or compliance status with a reason. A non-compliant supplier, or one
+// whose TPIN is rejected, can't request new financing; Module 3 asks
+// assertCanRequestFinancing().
 
 const DEFAULT_LIMIT = 20;
 
@@ -70,13 +71,18 @@ export function createZraAdminService({ db, repo, audit, vsdc }) {
     },
 
     /**
-     * For Module 3 (Ephraim's quote and financing request): throws 422
-     * SUPPLIER_NOT_COMPLIANT when the ZRA-Admin has marked the supplier
-     * non-compliant (TD-06). The database refuses the request as well (003).
+     * For Module 3 (Ephraim's quote and financing request). Throws 422 when the
+     * ZRA-Admin has blocked the supplier from new financing:
+     *   SUPPLIER_NOT_COMPLIANT  marked non-compliant (TD-06; 003 refuses it too)
+     *   TPIN_REJECTED           TPIN rejected (George, 2026-12-04: blocks new financing only,
+     *                           like non-compliance; invoices can still be added)
      */
     async assertCanRequestFinancing(supplierBusinessId) {
       const row = supplierBusinessId && (await repo.compliance(supplierBusinessId));
       if (!row) throw new ApiError(403, 'FORBIDDEN', 'Finish sign-up and link your business first');
+      if (row.tpin_status === 'rejected') {
+        throw new ApiError(422, 'TPIN_REJECTED', 'ZRA has rejected your business\'s TPIN, so it cannot request new financing. Contact ZRA to resolve it');
+      }
       if (row.compliance_status !== 'compliant') {
         throw new ApiError(422, 'SUPPLIER_NOT_COMPLIANT', 'Your business is marked non-compliant by ZRA, so it cannot request new financing. Contact ZRA to resolve it');
       }

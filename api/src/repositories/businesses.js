@@ -33,6 +33,6 @@ export function createBusinessRepository({ db }) {
     setStatus: (client, id, { tpinStatus, complianceStatus }) =>
       client.query('UPDATE businesses SET tpin_status = $2, compliance_status = $3 WHERE id = $1', [id, tpinStatus, complianceStatus]),
 
-    compliance: (id) => one(db, 'SELECT compliance_status FROM businesses WHERE id = $1', [id]),
+    compliance: (id) => one(db, 'SELECT tpin_status, compliance_status FROM businesses WHERE id = $1', [id]),
   };
 }
