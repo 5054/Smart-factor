@@ -1,9 +1,13 @@
 import { createVsdcClient } from '../../../buyer-verification/src/vsdc-client.js';
 import { createMailer, createSms } from '../lib/messaging.js';
 import { ApiError } from '../middleware/errors.js';
+import { createAudit } from '../lib/audit.js';
 import { createAuthRepository } from '../repositories/auth.js';
+import { createInvoiceRepository } from '../repositories/invoices.js';
 import { createAuthService } from '../services/auth.js';
+import { createInvoiceService } from '../services/invoices.js';
 import { authProtectedRoutes, authPublicRoutes } from './auth.js';
+import { invoiceRoutes } from './invoices.js';
 
 // Builds every feature's services once. Tests pass `overrides` (e.g. a fake mailer).
 export function buildServices({ db, config, fetch = globalThis.fetch, overrides = {} }) {
@@ -18,7 +22,8 @@ export function buildServices({ db, config, fetch = globalThis.fetch, overrides 
     repo: createAuthRepository({ db }), vsdc, mailer, sms,
     jwtSecret: config.jwtSecret, devCodes: config.devCodes ?? false, settings: overrides.authSettings,
   });
-  return { auth };
+  const invoices = createInvoiceService({ db, repo: createInvoiceRepository({ db }), audit: createAudit(), vsdc });
+  return { auth, invoices };
 }
 
 const noDatabase = (_req, _res, next) => next(new ApiError(503, 'DATABASE_UNAVAILABLE', 'The database is not configured'));
@@ -31,6 +36,7 @@ export function mountPublicRoutes(router, { services, config }) {
 
 /** Routes behind the access token. */
 export function mountProtectedRoutes(router, { services }) {
-  if (!services) return router.use('/me', noDatabase);
+  if (!services) return router.use(['/me', '/invoices'], noDatabase);
   router.use(authProtectedRoutes({ auth: services.auth }));
+  router.use(invoiceRoutes({ invoices: services.invoices }));
 }
