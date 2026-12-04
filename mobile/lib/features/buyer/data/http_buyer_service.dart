@@ -1,3 +1,5 @@
+import 'dart:math';
+
 import '../../../core/api/api_client.dart';
 import 'buyer_invoice.dart';
 import 'buyer_service.dart';
@@ -7,10 +9,18 @@ import 'buyer_service.dart';
 /// [accessToken] is [AuthController.accessToken]: it refreshes the session
 /// when the access token is about to expire.
 class HttpBuyerService implements BuyerService {
-  HttpBuyerService(this._client, {required Future<String> Function() accessToken}) : _token = accessToken;
+  HttpBuyerService(this._client, {required Future<String> Function() accessToken, this.payerWallet = 'ZM-WAL-BUYER'})
+      : _token = accessToken;
 
   final ApiClient _client;
   final Future<String> Function() _token;
+
+  /// The buyer's Zamtel Money wallet the payment comes from (SIMULATION).
+  final String payerWallet;
+
+  /// One key per invoice for this app run: a retry after a timeout, or a double tap,
+  /// reuses it, so Zamtel takes the payment once (backend-design rule 5).
+  final Map<String, String> _paymentKeys = {};
 
   /// The API returns at most 100 per page; a buyer's list is read to the end.
   static const _pageSize = 100;
@@ -47,6 +57,18 @@ class HttpBuyerService implements BuyerService {
 
   Future<BuyerInvoice> _decide(String markId, Map<String, dynamic> body) => _call(() async => BuyerInvoice.fromApi(
       await _client.post('/invoices/${Uri.encodeComponent(markId)}/decision', bearer: await _token(), body: body)));
+
+  @override
+  Future<BuyerPayment> pay(String markId) => _call(() async {
+        final key = _paymentKeys.putIfAbsent(markId, () => 'pay-$markId-${_random()}');
+        return BuyerPayment.fromApi(await _client.post('/invoices/${Uri.encodeComponent(markId)}/payment',
+            bearer: await _token(), body: {'payer_wallet': payerWallet}, headers: {'Idempotency-Key': key}));
+      });
+
+  static String _random() {
+    final r = Random.secure();
+    return List.generate(12, (_) => r.nextInt(36).toRadixString(36)).join();
+  }
 
   /// API errors already carry a plain-language message; screens show it as is.
   Future<T> _call<T>(Future<T> Function() request) async {

@@ -42,14 +42,17 @@ class ApiClient {
   final http.Client _http;
   final Duration timeout;
 
-  Future<Map<String, dynamic>> post(String path, {Map<String, dynamic>? body, String? bearer}) =>
-      _send('POST', path, body: body, bearer: bearer);
+  /// [headers] adds request headers, e.g. `Idempotency-Key` for payments.
+  Future<Map<String, dynamic>> post(String path, {Map<String, dynamic>? body, String? bearer, Map<String, String>? headers}) =>
+      _send('POST', path, body: body, bearer: bearer, headers: headers);
 
   Future<Map<String, dynamic>> get(String path, {String? bearer}) => _send('GET', path, bearer: bearer);
 
-  Future<Map<String, dynamic>> _send(String method, String path, {Map<String, dynamic>? body, String? bearer}) async {
+  Future<Map<String, dynamic>> _send(String method, String path,
+      {Map<String, dynamic>? body, String? bearer, Map<String, String>? headers}) async {
     final request = http.Request(method, Uri.parse('$_base$path'))
-      ..headers['Accept'] = 'application/json';
+      ..headers['Accept'] = 'application/json'
+      ..headers.addAll(headers ?? const {});
     if (bearer != null) request.headers['Authorization'] = 'Bearer $bearer';
     if (body != null) {
       request.headers['Content-Type'] = 'application/json';

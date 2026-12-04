@@ -72,10 +72,23 @@ class MockBuyerService implements BuyerService {
     if (invoice.decision != BuyerDecision.deliveryConfirmed) {
       throw BuyerException('Confirm delivery before committing to pay.');
     }
+    // In mock mode nobody finances the invoice, so a commitment is treated as
+    // financed straight away: that lets the Pay button be tried without a backend.
     return _save(invoice.withDecision(
       BuyerDecision.committed,
       decidedAt: _clock(),
-    ));
+    ).withStatus('financed'));
+  }
+
+  /// SIMULATION: the payment is accepted and settles at once.
+  @override
+  Future<BuyerPayment> pay(String markId) async {
+    final invoice = _ownInvoice(markId);
+    if (!invoice.payable) {
+      throw BuyerException(invoice.paid ? 'This invoice is already paid.' : "This invoice can't be paid yet.");
+    }
+    _save(invoice.withStatus('settled'));
+    return BuyerPayment(status: 'pending', amount: invoice.grossAmount, reference: 'ZMT-MOCK01');
   }
 
   @override
