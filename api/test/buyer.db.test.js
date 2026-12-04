@@ -153,6 +153,20 @@ describe('buyer decisions and commitments (PostgreSQL)', { skip: url ? false : '
       assert.equal((await api.request('GET', '/api/v1/buyer/payments-due', { token: as.kafue })).status, 403);
     });
 
+    test("the buyer's list shows each invoice's decision and commitment, like the detail", async () => {
+      const res = await api.request('GET', '/api/v1/invoices', { token: as.lusaka });
+      const byMark = Object.fromEntries(res.body.items.map((i) => [i.mark_id, i]));
+      assert.equal(byMark['ZRA-MK-000123'].commitment.status, 'committed');
+      assert.equal(byMark['ZRA-MK-000123'].commitment.amount, '116000.00');
+      assert.equal(byMark['ZRA-MK-000123'].buyer_decision.decision, 'confirmed');
+      assert.equal(byMark['ZRA-MK-000125'].buyer_decision.decision, 'disputed');
+      assert.equal(byMark['ZRA-MK-000125'].buyer_decision.reason, 'Only half was delivered');
+      assert.deepEqual(byMark['ZRA-MK-000125'].commitment, { status: 'none' });
+      const detail = await api.request('GET', '/api/v1/invoices/ZRA-MK-000123', { token: as.lusaka });
+      assert.deepEqual(byMark['ZRA-MK-000123'].commitment, detail.body.commitment);
+      assert.deepEqual(byMark['ZRA-MK-000123'].buyer_decision, detail.body.buyer_decision);
+    });
+
     test('canFinance on an unknown Mark ID', async () => {
       assert.deepEqual(await canFinance('ZRA-MK-999999'), { allowed: false, reason: 'INVOICE_NOT_VERIFIED' });
     });
