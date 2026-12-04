@@ -127,6 +127,20 @@ Each VAT item is `{ business_id, tpin, name, tpin_status, compliance_status, vat
 - **Late** follows the VAT return: VAT set aside in a month is due by the **18th of the next month**. Payments, completed or still on their way, cover the oldest VAT first. A supplier is late when VAT set aside before a passed 18th is still not covered; `oldest_unpaid` says which invoice and by when. `as_of` shows the list as of another day (demos, planning).
 - The VAT wallet is a set-aside, not the final VAT liability (BR-07): the VAT return decides what is owed. The list is for follow-up, not a tax assessment.
 
+## Insights
+
+| Method and path | Roles | Query | Success |
+| --- | --- | --- | --- |
+| `GET /insights` | supplier, buyer | `?as_of=YYYY-MM-DD` (default today) | `200`: the caller's own business health (FR-K) |
+
+Simple, transparent rules over the caller's own records; no model.
+
+- **Supplier:** `receivables` (what buyers owe, by stage), `expected_receipts` (by due date: overdue, next 30 days, 31-60, 61-90, later, no date yet; for a financed invoice, what is left after the financing partner is repaid), `cash` (operating wallet and what is expected within 30 days), `vat` (set aside, on its way, to pay, due by the 18th of the next month), `financing` (committed invoices nobody has financed yet, with an indicative 80% advance).
+- **Buyer:** `payables` (what they committed to), `due` (by due date).
+- **`hints`**: `{ code, severity, message, estimate, because }`. Supplier: `OVERDUE_RECEIVABLES`, `VAT_DUE` / `VAT_LATE`, `FINANCING_AVAILABLE`, `ONE_BUYER` (60% or more owed by one buyer), `WAITING_ON_BUYERS`, `DISPUTED`, `NOTHING_EXPECTED_SOON`. Buyer: `OVERDUE_PAYABLES`, `PAYMENTS_DUE_SOON` (7 days), `INVOICES_TO_REVIEW`.
+
+Every figure says whether it is an `estimate` (FR-K-008), and every hint lists what it is based on (FR-K-007). Nothing here is a credit decision or a tax determination (FR-K-009): the indicative advance is not an offer, and the VAT wallet is a set-aside, not the final liability.
+
 ## Review flags
 
 Flags start a review; they are never proof of fraud. They are raised by the system through `lib/flags.js` (credit-note job, financing, reconciliation) and stored in `flags` (006).

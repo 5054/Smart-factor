@@ -28,6 +28,9 @@ import { flagRoutes } from './flags.js';
 import { createOversightService } from '../services/oversight.js';
 import { createOversightRepository } from '../repositories/oversight.js';
 import { oversightRoutes } from './oversight.js';
+import { createInsightService } from '../services/insights.js';
+import { createInsightRepository } from '../repositories/insights.js';
+import { insightRoutes } from './insights.js';
 import { createWalletService } from '../services/wallets.js';
 import { createWalletRepository } from '../repositories/wallets.js';
 import { walletRoutes } from './wallets.js';
@@ -84,7 +87,9 @@ export function buildServices({ db, config, fetch = globalThis.fetch, overrides 
   const flags = createFlagService({ db, repo: createFlagRepository({ db }), audit });
   // The ZRA-Admin's oversight dashboard: totals and VAT per supplier (§3.5).
   const oversight = createOversightService({ repo: createOversightRepository({ db }) });
-  return { auth, invoices, buyer, zraAdmin, financing, jobs, flags, wallets, oversight };
+  // Business insights for suppliers and buyers: simple rules, estimates labelled (FR-K).
+  const insights = createInsightService({ repo: createInsightRepository({ db }) });
+  return { auth, invoices, buyer, zraAdmin, financing, jobs, flags, wallets, oversight, insights };
 }
 
 const noDatabase = (_req, _res, next) => next(new ApiError(503, 'DATABASE_UNAVAILABLE', 'The database is not configured'));
@@ -98,7 +103,7 @@ export function mountPublicRoutes(router, { services, config }) {
 
 /** Routes behind the access token. */
 export function mountProtectedRoutes(router, { services }) {
-  if (!services) return router.use(['/me', '/invoices', '/buyer', '/admin', '/financing', '/wallets', '/flags', '/vat', '/supplier', '/oversight'], noDatabase);
+  if (!services) return router.use(['/me', '/invoices', '/buyer', '/admin', '/financing', '/wallets', '/flags', '/vat', '/supplier', '/oversight', '/insights'], noDatabase);
   router.use(authProtectedRoutes({ auth: services.auth }));
   router.use(invoiceRoutes({ invoices: services.invoices, buyer: services.buyer }));
   router.use(zraAdminRoutes({ zraAdmin: services.zraAdmin }));
@@ -106,4 +111,5 @@ export function mountProtectedRoutes(router, { services }) {
   router.use(flagRoutes({ flags: services.flags }));
   router.use(walletRoutes({ wallets: services.wallets }));
   router.use(oversightRoutes({ oversight: services.oversight }));
+  router.use(insightRoutes({ insights: services.insights }));
 }
