@@ -1,0 +1,20 @@
+{
+  "name": "smart-factor-api",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Smart-Factor backend API: auth and app routes in one process (see docs/backend-design.md)",
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "start": "node src/server.js",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "express": "^5.3.0",
+    "jsonwebtoken": "^9.0.3",
+    "pg": "^8.23.1",
+    "zod": "^4.6.7"
+  }
+}
