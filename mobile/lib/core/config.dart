@@ -1,19 +1,21 @@
 /// App-wide configuration.
 ///
 /// Values come from `--dart-define` at build/run time so no secrets live in Git.
-/// Example:
-///   flutter run --dart-define=USE_MOCK_AUTH=true
+/// Examples:
+///   flutter run --dart-define=API_BASE_URL=http://10.0.2.2:4000/api/v1   (Android emulator)
+///   flutter run --dart-define=USE_MOCK_AUTH=true                        (no backend)
 class AppConfig {
   AppConfig._();
 
-  /// When true, the app uses the in-memory mock auth service (no backend needed).
+  /// When true, the app uses the in-memory mock auth API (no backend needed).
   static const bool useMockAuth =
-      bool.fromEnvironment('USE_MOCK_AUTH', defaultValue: true);
+      bool.fromEnvironment('USE_MOCK_AUTH', defaultValue: false);
 
-  /// Base URL of the backend. Empty until the Supabase project exists.
+  /// Base URL of the Smart-Factor API (api/ on the backend branch), including /api/v1.
+  /// The default suits a desktop build or iOS simulator on the same machine as the API.
   static const String apiBaseUrl =
-      String.fromEnvironment('API_BASE_URL', defaultValue: '');
+      String.fromEnvironment('API_BASE_URL', defaultValue: 'http://localhost:4000/api/v1');
 
-  /// OTP code accepted by the mock service. Development only.
-  static const String mockOtpCode = '123456';
+  /// How long to wait for the API before showing a "can't reach" error.
+  static const Duration apiTimeout = Duration(seconds: 15);
 }

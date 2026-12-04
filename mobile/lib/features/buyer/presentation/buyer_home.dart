@@ -16,11 +16,15 @@ class BuyerHome extends StatefulWidget {
     required this.service,
     required this.buyerTpin,
     required this.buyerName,
+    this.actions = const [],
   });
 
   final BuyerService service;
   final String buyerTpin;
   final String buyerName;
+
+  /// Extra app-bar actions after the SIMULATION badge, e.g. the account button.
+  final List<Widget> actions;
 
   @override
   State<BuyerHome> createState() => _BuyerHomeState();
@@ -56,11 +60,12 @@ class _BuyerHomeState extends State<BuyerHome> {
     return Scaffold(
       appBar: AppBar(
         title: Text(widget.buyerName),
-        actions: const [
-          Padding(
+        actions: [
+          const Padding(
             padding: EdgeInsets.only(right: 12),
             child: Center(child: SimulationBadge()),
           ),
+          ...widget.actions,
         ],
       ),
       body: FutureBuilder<List<BuyerInvoice>>(

@@ -1,20 +1,20 @@
-/// Roles a signed-in user can hold. A user may hold more than one.
+/// The four user roles (docs/roles-and-auth.md, TD-01).
+/// [apiValue] is the value the API and database use.
 enum AppRole {
-  supplier,
-  buyer,
-  zraOfficer,
-  admin;
+  supplier('supplier', 'Supplier'),
+  buyer('buyer', 'Buyer'),
+  zamtelAdmin('zamtel_admin', 'Zamtel-Admin'),
+  zraAdmin('zra_admin', 'ZRA-Admin');
 
-  String get label {
-    switch (this) {
-      case AppRole.supplier:
-        return 'Supplier';
-      case AppRole.buyer:
-        return 'Buyer';
-      case AppRole.zraOfficer:
-        return 'ZRA officer';
-      case AppRole.admin:
-        return 'Admin';
-    }
-  }
+  const AppRole(this.apiValue, this.label);
+
+  final String apiValue;
+  final String label;
+
+  bool get isAdmin => this == zamtelAdmin || this == zraAdmin;
+
+  static AppRole fromApi(String value) => AppRole.values.firstWhere(
+        (r) => r.apiValue == value,
+        orElse: () => throw FormatException('Unknown role "$value"'),
+      );
 }
