@@ -48,3 +48,14 @@ The mock VSDC's seeded credit note (`ZRA-MK-000126`) exists from the start, so t
 4. The ZRA-Admin reviews it (`/admin/zra/credit-note-reviews`, #54): **continue** as invoiced, or **adjust** so the buyer pays the reduced amount. Either way the invoice unfreezes and settles.
 
 Restarting the backend forgets demo credit notes (they live in the mock's memory).
+
+## Checking the stack end to end
+
+With the stack up on a fresh database (`docker compose down -v`, then `up`), the demo story runs against it over HTTP:
+
+```bash
+cd e2e
+E2E_API_URL=http://localhost:4000/api/v1 E2E_VSDC_URL=http://localhost:4001 npm test
+```
+
+See [`e2e/README.md`](../e2e/README.md) for the full suite (it can also start its own stack).
