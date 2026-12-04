@@ -4,6 +4,11 @@ import { ApiError } from '../middleware/errors.js';
 import { createAudit } from '../lib/audit.js';
 import { createFlags } from '../lib/flags.js';
 import { createCreditNoteJob } from '../jobs/credit-notes.js';
+import { createLenderFollowUpJob } from '../jobs/lender-follow-up.js';
+import { createPayoutRetryJob } from '../jobs/payout-retry.js';
+import { createOverdueJob } from '../jobs/overdue.js';
+import { createAuditChainJob } from '../jobs/audit-chain.js';
+import { createJobRepository } from '../repositories/jobs.js';
 import { createCreditNoteRepository } from '../repositories/credit-notes.js';
 import { createAuthRepository } from '../repositories/auth.js';
 import { createBusinessRepository } from '../repositories/businesses.js';
@@ -49,6 +54,7 @@ export function buildServices({ db, config, fetch = globalThis.fetch, overrides 
   const zraAdmin = createZraAdminService({ db, repo: createBusinessRepository({ db }), audit, vsdc });
   // Module 3: financing, wallets, buyer payment and settlement (Ephraim).
   const timeoutMs = config.serviceTimeoutMs;
+  const lender = overrides.lender ?? createLenderClient({ baseUrl: config.services.lender, timeoutMs, fetch });
   const zamtel = overrides.zamtel ?? createZamtelClient({ baseUrl: config.services.zamtel, timeoutMs, fetch });
   // The payout wallet (with its FR-I-008 hold), VAT payments and the supplier dashboard.
   const wallets = createWalletService({
@@ -57,12 +63,19 @@ export function buildServices({ db, config, fetch = globalThis.fetch, overrides 
   });
   const financing = createFinancingService({
     db, repo: createFinancingRepository({ db }), audit, flags: createFlags({ audit }), buyer, zraAdmin, vsdc,
-    lender: overrides.lender ?? createLenderClient({ baseUrl: config.services.lender, timeoutMs, fetch }),
-    zamtel, callbackSecret: config.zamtelCallbackSecret, onOtherPayout: wallets.onVatPayout,
+    lender, zamtel, callbackSecret: config.zamtelCallbackSecret, onOtherPayout: wallets.onVatPayout,
   });
   // Scheduled jobs share the same clients (docs/backend-design.md §5); server.js schedules them.
+  const jobRepo = createJobRepository({ db });
+  const j = config.jobs ?? {};
   const jobs = {
     creditNotes: createCreditNoteJob({ db, repo: createCreditNoteRepository({ db }), audit, flags: createFlags({ audit }), vsdc }),
+    lenderFollowUp: createLenderFollowUpJob({ db, repo: jobRepo, audit, financing, lender, timeoutMinutes: j.lenderTimeoutMinutes }),
+    payoutRetry: createPayoutRetryJob({
+      db, repo: jobRepo, audit, flags: createFlags({ audit }), financing, zamtel, maxAttempts: j.maxPayoutAttempts,
+    }),
+    overdue: createOverdueJob({ db, repo: jobRepo, audit, flags: createFlags({ audit }) }),
+    auditChain: createAuditChainJob({ db, repo: jobRepo, flags: createFlags({ audit }) }),
   };
   // Review flags for both admin dashboards (Kondwani). Raised through lib/flags.js.
   const flags = createFlagService({ db, repo: createFlagRepository({ db }), audit });

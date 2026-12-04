@@ -10,6 +10,7 @@
   "scripts": {
     "start": "node --env-file=.env src/server.js",
     "test": "node --test",
+    "job": "node --env-file=.env src/jobs/run.js",
     "job:credit-notes": "node --env-file=.env src/jobs/run.js credit-notes"
   },
   "dependencies": {
