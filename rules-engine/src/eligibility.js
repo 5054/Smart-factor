@@ -1,5 +1,9 @@
-// Can this invoice be financed? (BR-01, BR-02, BR-09, FR-D-007, FR-E-008)
-// Statuses and commitment values follow docs/api-contract.md.
+import { RulesError } from './money.js';
+import { checkTerm } from './dates.js';
+import { resolveTerms } from './terms.js';
+
+// Can this invoice be financed? (BR-01, BR-02, BR-09, FR-D-007, FR-E-008, TD-06)
+// Statuses and commitment values follow docs/financing-design.md section 4.
 
 const STATUS_REASONS = {
   submitted: 'NOT_VERIFIED',
@@ -14,21 +18,37 @@ const STATUS_REASONS = {
 };
 
 /**
- * @param {{ status: string, commitment: string }} invoice
- *   `status`: Smart-Factor invoice status; `commitment`: "none" | "committed".
- * @returns {{ eligible: boolean, reasons: string[] }} reasons are stable codes,
- *   empty when eligible.
+ * @param {{
+ *   status: string,               invoice status
+ *   commitment: string,           "none" | "committed"
+ *   supplier_compliance: string,  "compliant" | "non_compliant" (set by the ZRA-Admin)
+ *   today: string, due_date: string,  ISO dates; due_date from the buyer commitment
+ *   max_term_days?: number
+ * }} input
+ * @returns {{ eligible: boolean, reasons: string[] }} every reason that applies,
+ *   as stable codes; empty when eligible.
  */
-export function checkEligibility(invoice) {
+export function checkEligibility(input) {
   const reasons = [];
-  const status = invoice?.status;
+  const status = input?.status;
 
   if (!(status in STATUS_REASONS)) {
     reasons.push('UNKNOWN_STATUS');
   } else if (STATUS_REASONS[status]) {
     reasons.push(STATUS_REASONS[status]);
   }
-  if (invoice?.commitment !== 'committed') reasons.push('NO_PAYMENT_COMMITMENT');
+  if (input?.commitment !== 'committed') reasons.push('NO_PAYMENT_COMMITMENT');
+  if (input?.supplier_compliance !== 'compliant') reasons.push('SUPPLIER_NON_COMPLIANT');
+
+  try {
+    const { max_term_days } = resolveTerms(
+      input?.max_term_days === undefined ? {} : { max_term_days: input.max_term_days },
+    );
+    checkTerm({ today: input?.today, due_date: input?.due_date, max_term_days });
+  } catch (err) {
+    if (!(err instanceof RulesError)) throw err;
+    reasons.push(err.code); // TERM_TOO_LONG, DUE_DATE_PASSED, INVALID_DATE, INVALID_TERMS
+  }
 
   return { eligible: reasons.length === 0, reasons };
 }

@@ -3,8 +3,11 @@
 
 export { RulesError, toNgwee, toKwacha, applyRate } from './money.js';
 export { DEFAULT_TERMS } from './terms.js';
+export { checkTerm } from './dates.js';
 export { checkEligibility } from './eligibility.js';
-export { quoteAdvance } from './quote.js';
+export { quoteAdvance, applyLenderDecision } from './quote.js';
 export { settle } from './settle.js';
 export { applyCreditNotes } from './credit-note.js';
 export { reconcile } from './reconcile.js';
+export { FINANCING_STATES, nextStates, transition, isOverdue } from './lifecycle.js';
+export { createLedger, recordCollection, updateLeg, settlementStatus } from './ledger.js';

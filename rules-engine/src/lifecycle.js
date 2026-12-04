@@ -1,57 +1,75 @@
 import { RulesError } from './money.js';
+import { isoDay } from './dates.js';
 
 // Financing lifecycle: the one list of states every module uses, so nobody
-// invents their own. Approval is not disbursement, and receiving the buyer's
-// payment is not the same as completing the split settlement.
+// invents their own (docs/flows.md "Financing states", docs/financing-design.md
+// section 5). Approval is not disbursement, and receiving the buyer's payment
+// is not the same as completing the split settlement.
 
 export const FINANCING_STATES = Object.freeze([
-  'eligible', // invoice verified and buyer commitment recorded
+  'eligible', // invoice verified, buyer committed, supplier compliant
   'requested', // supplier accepted the offer
-  'pending_lender_decision', // sent to the (mock) lender
+  'pending_lender_decision', // sent to the (mock) licensed lender
+  'referred', // the lender is reviewing by hand; the supplier sees "Under review"
   'approved', // lender approved; money not moved yet
   'advance_disbursed', // operating + VAT wallet allocations recorded
   'awaiting_buyer_payment', // outstanding until collection
-  'payment_received', // buyer payment recorded and validated
+  'payment_received', // buyer payment recorded in the Zamtel escrow
   'settlement_processing', // lender and supplier payout legs in progress
-  'settled', // every leg confirmed and reconciliation passes
+  'settled', // every leg completed and reconciliation passes
   // exceptions
-  'rejected', // lender said no
-  'failed', // lender disbursement failed
+  'declined', // the lender said no
+  'failed', // disbursement through Zamtel failed
   'overdue', // due date passed without full payment
-  'on_hold', // frozen: credit note, wallet change or other flag
-  'under_review', // a person is deciding
+  'on_hold', // frozen: credit note after financing, or payout wallet changed
+  'under_review', // a ZRA-Admin or Zamtel-Admin is deciding
 ]);
 
+const TERMINAL = ['settled', 'declined', 'failed'];
+const OPEN = FINANCING_STATES.filter((s) => !TERMINAL.includes(s) && !['eligible', 'on_hold'].includes(s));
+
 // Where each state may go next. Anything else is refused.
-const HOLDABLE = ['on_hold'];
-const TRANSITIONS = Object.freeze({
+// Every open state may also go to on_hold (added below).
+const TRANSITIONS = {
   eligible: ['requested'],
   requested: ['pending_lender_decision'],
-  pending_lender_decision: ['approved', 'rejected', 'failed'],
+  pending_lender_decision: ['approved', 'declined', 'referred'],
+  referred: ['approved', 'declined'],
   approved: ['advance_disbursed', 'failed'],
-  advance_disbursed: ['awaiting_buyer_payment', ...HOLDABLE],
-  awaiting_buyer_payment: ['payment_received', 'overdue', ...HOLDABLE],
-  payment_received: ['settlement_processing', ...HOLDABLE],
-  // A failed payout leg keeps the financing here until it is retried and confirmed.
-  settlement_processing: ['settled', ...HOLDABLE],
-  overdue: ['payment_received', 'under_review', ...HOLDABLE],
+  advance_disbursed: ['awaiting_buyer_payment'],
+  awaiting_buyer_payment: ['payment_received', 'overdue'],
+  payment_received: ['settlement_processing'],
+  // A failed payout leg keeps the financing here until it is retried and completed.
+  settlement_processing: ['settled'],
+  overdue: ['payment_received', 'under_review'],
+  // on_hold goes back to the state it came from, or to a person for review.
   on_hold: ['under_review'],
-  under_review: ['awaiting_buyer_payment', 'settlement_processing', 'overdue', 'on_hold'],
-  failed: ['under_review'],
-  rejected: [],
+  under_review: ['awaiting_buyer_payment', 'settlement_processing', 'overdue'],
   settled: [],
-});
+  declined: [],
+  failed: [],
+};
+for (const state of OPEN) TRANSITIONS[state].push('on_hold');
+Object.freeze(TRANSITIONS);
 
-/** States reachable from `state`. */
-export function nextStates(state) {
+/**
+ * States reachable from `state`. For on_hold, pass { held_from } (the state it
+ * was held from) to lift the hold by going back there; without it, on_hold can
+ * only go to under_review.
+ */
+export function nextStates(state, { held_from } = {}) {
   if (!(state in TRANSITIONS)) throw new RulesError('UNKNOWN_STATE', `Unknown financing state ${state}`);
-  return [...TRANSITIONS[state]];
+  if (state !== 'on_hold' || held_from === undefined) return [...TRANSITIONS[state]];
+  if (!OPEN.includes(held_from)) {
+    throw new RulesError('INVALID_HELD_FROM', `${held_from} is not an open state a financing can be held from`);
+  }
+  return [held_from, ...TRANSITIONS.on_hold];
 }
 
 /** Returns `to` if the move is allowed, otherwise throws INVALID_TRANSITION. */
-export function transition(from, to) {
+export function transition(from, to, options) {
   if (!(to in TRANSITIONS)) throw new RulesError('UNKNOWN_STATE', `Unknown financing state ${to}`);
-  if (!nextStates(from).includes(to)) {
+  if (!nextStates(from, options).includes(to)) {
     throw new RulesError('INVALID_TRANSITION', `A financing cannot move from ${from} to ${to}`);
   }
   return to;
@@ -59,16 +77,12 @@ export function transition(from, to) {
 
 /**
  * Overdue when the due date has passed and the buyer has not paid in full.
- * Prototype rule: mark overdue, notify the supplier, flag it for the lender and
- * block further financing. No automatic supplier debit or penalty: recourse is
- * the lender's decision (DEC-03).
+ * Prototype rule: mark overdue, notify the supplier, flag it for the
+ * Zamtel-Admin and block further financing. No automatic supplier debit or
+ * penalty: recourse is the lender's decision (DEC-03).
  *
  * @param {{ due_date: string, today: string, fully_paid: boolean }} args ISO dates (YYYY-MM-DD)
  */
 export function isOverdue({ due_date, today, fully_paid }) {
-  const iso = /^\d{4}-\d{2}-\d{2}$/;
-  if (!iso.test(due_date ?? '') || !iso.test(today ?? '')) {
-    throw new RulesError('INVALID_DATE', 'due_date and today must be ISO dates, e.g. "2027-01-31"');
-  }
-  return !fully_paid && today > due_date;
+  return !fully_paid && isoDay(today, 'today') > isoDay(due_date, 'due_date');
 }

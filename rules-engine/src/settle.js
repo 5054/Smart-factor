@@ -6,7 +6,7 @@ import { readInvoiceAmounts } from './invoice.js';
  * (FR-G-002, FR-G-003, FR-G-008).
  *
  * The lender is repaid first; the supplier gets the rest. Worked example:
- * buyer pays 116,000 → lender 82,000, supplier 34,000.
+ * buyer pays 116,000 → lender 81,600, supplier 34,400.
  *
  * `receivedAmount` is the TOTAL the buyer has paid so far, not one instalment.
  * The result is the cumulative split, so the same payment notification
@@ -14,7 +14,8 @@ import { readInvoiceAmounts } from './invoice.js';
  * caller pays only the difference from what it has already sent.
  *
  * Lender-first on part payments is a prototype assumption until DEC-03
- * (fee model and recourse) is decided.
+ * (recourse) is decided. An overpayment is refused, not split: the extra
+ * money is never paid out automatically.
  *
  * @param invoice the verified invoice
  * @param quote   the accepted output of quoteAdvance()

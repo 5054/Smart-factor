@@ -6,9 +6,9 @@ import { readInvoiceAmounts } from './invoice.js';
  * (FR-H-003, FR-I-005, BR-08). Detect, don't block: the credit note stands,
  * the deal is frozen for review and the new exposure is reported.
  *
- * Example: invoice 60,000 + 9,600 financed at 80% / 2.5% (advance 48,000,
- * repayment 49,200). Credit note 10,000 + 1,600 leaves 50,000 + 8,000 = 58,000.
- * The buyer now owes 58,000 → lender 49,200, supplier 8,800. The advance is
+ * Example: invoice 60,000 + 9,600 financed at 80% / 2% (advance 48,000,
+ * repayment 48,960). Credit note 10,000 + 1,600 leaves 50,000 + 8,000 = 58,000.
+ * The buyer now owes 58,000 → lender 48,960, supplier 9,040. The advance is
  * 8,000 more than 80% of the new net, and 1,600 of the VAT set-aside is no
  * longer needed (released only through an approved process, FR-F-006).
  *
