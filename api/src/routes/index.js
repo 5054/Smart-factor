@@ -28,6 +28,11 @@ import { flagRoutes } from './flags.js';
 import { createOversightService } from '../services/oversight.js';
 import { createOversightRepository } from '../repositories/oversight.js';
 import { oversightRoutes } from './oversight.js';
+import { createNotifier } from '../lib/notify.js';
+import { createNotificationService } from '../services/notifications.js';
+import { createNotificationRepository } from '../repositories/notifications.js';
+import { notificationRoutes } from './notifications.js';
+import { createVatReminderJob } from '../jobs/vat-reminder.js';
 import { createPayoutHoldService } from '../services/payout-holds.js';
 import { createPayoutHoldRepository } from '../repositories/payout-holds.js';
 import { payoutHoldRoutes } from './payout-holds.js';
@@ -61,7 +66,9 @@ export function buildServices({ db, config, fetch = globalThis.fetch, overrides 
     jwtSecret: config.jwtSecret, devCodes: config.devCodes ?? false, settings: overrides.authSettings,
   });
   const invoiceRepo = createInvoiceRepository({ db });
-  const audit = createAudit();
+  // Every audit event can notify the people it concerns, in the same transaction (lib/notify.js).
+  const notifier = createNotifier();
+  const audit = createAudit({ onEvent: notifier.fromEvent });
   // Fraud rules (FR-I-006) raise review flags for the ZRA-Admin when an invoice is verified.
   const invoices = createInvoiceService({ db, repo: invoiceRepo, audit, vsdc, flags: createFlags({ audit }), riskSettings: config.risk });
   // buyer.canFinance(markId) is Module 2's eligibility check for Module 3's quote.
@@ -93,6 +100,7 @@ export function buildServices({ db, config, fetch = globalThis.fetch, overrides 
     }),
     overdue: createOverdueJob({ db, repo: jobRepo, audit, flags: createFlags({ audit }) }),
     auditChain: createAuditChainJob({ db, repo: jobRepo, flags: createFlags({ audit }) }),
+    vatReminder: createVatReminderJob({ db, notifier, reminderDay: config.jobs?.vatReminderDay }),
   };
   // Review flags for both admin dashboards (Kondwani). Raised through lib/flags.js.
   const flags = createFlagService({ db, repo: createFlagRepository({ db }), audit });
@@ -102,13 +110,14 @@ export function buildServices({ db, config, fetch = globalThis.fetch, overrides 
   const auditLog = createAuditLogService({ repo: createAuditLogRepository({ db }) });
   // The ZRA-Admin's oversight dashboard: totals and VAT per supplier (§3.5).
   const oversight = createOversightService({ repo: createOversightRepository({ db }) });
+  const notifications = createNotificationService({ repo: createNotificationRepository({ db }) });
   // Payout holds (FR-I-008): the Zamtel-Admin releases a held payout wallet and the waiting payouts go out.
   const payoutHolds = createPayoutHoldService({ db, repo: createPayoutHoldRepository({ db }), audit, financing, zamtel });
   // The ZRA-Admin's decision after a credit note on a financed invoice: unfreeze and settle (flows.md).
   const creditNoteReviews = createCreditNoteReviewService({
     db, repo: createCreditNoteReviewRepository({ db }), audit, financing, financingRepo,
   });
-  return { auth, invoices, buyer, zraAdmin, financing, jobs, flags, wallets, oversight, zamtelAdmin, creditNoteReviews, payoutHolds, auditLog };
+  return { auth, invoices, buyer, zraAdmin, financing, jobs, flags, wallets, oversight, notifications, creditNoteReviews, payoutHolds, auditLog, zamtelAdmin };
 }
 
 const noDatabase = (_req, _res, next) => next(new ApiError(503, 'DATABASE_UNAVAILABLE', 'The database is not configured'));
@@ -122,6 +131,7 @@ export function mountPublicRoutes(router, { services, config }) {
 
 /** Routes behind the access token. */
 export function mountProtectedRoutes(router, { services }) {
+  if (!services) return router.use(['/me', '/invoices', '/buyer', '/admin', '/financing', '/wallets', '/flags', '/vat', '/supplier', '/oversight', '/notifications'], noDatabase);
   if (!services) return router.use(['/me', '/invoices', '/buyer', '/admin', '/financing', '/wallets', '/flags', '/vat', '/supplier', '/oversight', '/audit'], noDatabase);
   router.use(authProtectedRoutes({ auth: services.auth }));
   router.use(invoiceRoutes({ invoices: services.invoices, buyer: services.buyer }));
@@ -130,6 +140,7 @@ export function mountProtectedRoutes(router, { services }) {
   router.use(flagRoutes({ flags: services.flags }));
   router.use(walletRoutes({ wallets: services.wallets }));
   router.use(oversightRoutes({ oversight: services.oversight }));
+  router.use(notificationRoutes({ notifications: services.notifications }));
   router.use(zamtelAdminRoutes({ zamtelAdmin: services.zamtelAdmin }));
   router.use(auditRoutes({ auditLog: services.auditLog }));
   router.use(payoutHoldRoutes({ payoutHolds: services.payoutHolds }));
