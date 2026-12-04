@@ -58,12 +58,15 @@ export function canTransition(entity, from, to) {
  *
  * @param client  a pg client inside db.withTransaction
  * @param audit   the audit writer (Module 4): { write(client, event) }
- * @param change  { entity, id, to, actor: { userId | null, kind: 'user' | 'system' }, reason?, auditEvent, markId? }
+ * @param change  { entity, id, to, actor: { userId | null, kind: 'user' | 'system' }, reason?, auditEvent, markId?, requestId?, fields? }
+ *                `fields` are other columns set in the same UPDATE, for states the database
+ *                only accepts together with their data (e.g. an invoice's ZRA fields or rejection_code).
+ *                Column names come from our code, never from a request.
  *                For leaving on_hold, `to` must equal the state it was put on hold from.
  * @returns {Promise<{ from: string, to: string }>}
  */
 export async function transition(client, audit, change) {
-  const { entity, id, to, actor, reason = null, auditEvent, markId = null } = change;
+  const { entity, id, to, actor, reason = null, auditEvent, markId = null, requestId = null, fields = {} } = change;
   const storage = STORAGE[entity];
   if (!storage) throw new Error(`transition: unknown entity ${JSON.stringify(entity)}`);
   if (!auditEvent) throw new Error('transition: auditEvent is required');
@@ -92,7 +95,15 @@ export async function transition(client, audit, change) {
     }
   }
 
-  await client.query(`UPDATE ${storage.table} SET ${storage.column} = $2 WHERE id = $1`, [id, to]);
+  const columns = Object.keys(fields);
+  for (const column of columns) {
+    if (!/^[a-z_]+$/.test(column) || column === storage.column) throw new Error(`transition: bad field ${JSON.stringify(column)}`);
+  }
+  const extra = columns.map((column, i) => `, ${column} = $${i + 3}`).join('');
+  await client.query(
+    `UPDATE ${storage.table} SET ${storage.column} = $2${extra} WHERE id = $1`,
+    [id, to, ...columns.map((column) => fields[column])],
+  );
   await client.query(
     `INSERT INTO status_transitions (entity_type, entity_id, from_state, to_state, actor_user_id, actor, reason)
      VALUES ($1, $2, $3, $4, $5, $6, $7)`,
@@ -103,6 +114,7 @@ export async function transition(client, audit, change) {
     mark_id: markId,
     actor: actor.kind === 'system' ? 'system' : actor.userId,
     payload: { entity, id, from, to, reason },
+    request_id: requestId,
   });
   return { from, to };
 }

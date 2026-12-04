@@ -40,6 +40,7 @@ The tests need the Docker database running; they never touch your development da
 | `001_auth.sql` | `businesses`, `users` (four roles), `otp_codes`, `sessions` |
 | `002_invoices.sql` | `invoices`, `invoice_verifications`, `buyer_decisions`, `buyer_commitments` |
 | `003_financing.sql` | `consents`, `financing_requests`, `wallets`, `wallet_transactions` (+ `wallet_balances` view), `collections`, `settlement_legs` |
+| `004_audit.sql` | `status_transitions`, `audit_events` (hash-chained) + `audit_first_break()` |
 
 **002** follows `financing-design.md` section 4, split to match Kelvin's records in `buyer-verification/`, so its in-memory store moves to PostgreSQL one-to-one:
 
@@ -59,7 +60,12 @@ The tests need the Docker database running; they never touch your development da
 
 `consents` isn't in the design: it records the supplier's agreement to share the invoice with the lender (FR-E-004).
 
-Still to come: `status_transitions`, `flags` and `audit_events` (with Kondwani); row-level security.
+**004** follows `financing-design.md` section 4 and the audit event in `api-contract.md`:
+
+- `status_transitions`: one row per state change, written by `transition()` in `api/src/lib/transitions.js`. Append-only.
+- `audit_events`: append-only. The database computes each `hash` (SHA-256 of the previous hash + the event's canonical JSON) under a lock, so concurrent writers keep one chain and callers can't set it. `audit_first_break()` returns the first broken event, or nothing; Kondwani's `GET /audit/verify` can call it.
+
+Still to come: `flags` (Kondwani); row-level security.
 
 ## Seeded accounts
 

@@ -78,7 +78,7 @@ describe('transition()', () => {
     const client = fakeClient({ state: 'verified' });
     const audit = fakeAudit();
     const result = await transition(client, audit, {
-      entity: 'invoice', id: 'inv-1', to: 'buyer_confirmed', actor: user, auditEvent: 'buyer_confirmed', markId: 'ZRA-MK-000123',
+      entity: 'invoice', id: 'inv-1', to: 'buyer_confirmed', actor: user, auditEvent: 'buyer_confirmed', markId: 'ZRA-MK-000123', requestId: 'req-1',
     });
 
     assert.deepEqual(result, { from: 'verified', to: 'buyer_confirmed' });
@@ -90,6 +90,7 @@ describe('transition()', () => {
     assert.deepEqual(audit.events, [{
       event_type: 'buyer_confirmed', mark_id: 'ZRA-MK-000123', actor: 'user-1',
       payload: { entity: 'invoice', id: 'inv-1', from: 'verified', to: 'buyer_confirmed', reason: null },
+      request_id: 'req-1',
     }]);
   });
 
@@ -143,5 +144,25 @@ describe('transition()', () => {
     await assert.rejects(transition(client, fakeAudit(), { entity: 'wallet', id: 'w', to: 'x', actor: user, auditEvent: 'x' }), /unknown entity/);
     await assert.rejects(transition(client, fakeAudit(), { entity: 'invoice', id: 'i', to: 'buyer_confirmed', actor: user }), /auditEvent is required/);
     await assert.rejects(transition(client, fakeAudit(), { entity: 'invoice', id: 'i', to: 'buyer_confirmed', actor: { userId: 'u' }, auditEvent: 'x' }), /actor.kind/);
+  });
+});
+
+describe('transition() with fields', () => {
+  test('sets the extra columns in the same UPDATE as the state', async () => {
+    const client = fakeClient({ state: 'submitted' });
+    await transition(client, fakeAudit(), {
+      entity: 'invoice', id: 'inv-1', to: 'verification_failed', actor: user, auditEvent: 'invoice_rejected',
+      fields: { rejection_code: 'DETAILS_MISMATCH' },
+    });
+    assert.match(client.queries[1].text, /^UPDATE invoices SET status = \$2, rejection_code = \$3 WHERE id = \$1$/);
+    assert.deepEqual(client.queries[1].params, ['inv-1', 'verification_failed', 'DETAILS_MISMATCH']);
+  });
+
+  test('refuses a field name that is not a plain column, or the state column itself', async () => {
+    for (const bad of ['status', 'x; DROP TABLE invoices', 'Rejection_Code']) {
+      await assert.rejects(transition(fakeClient({ state: 'submitted' }), fakeAudit(), {
+        entity: 'invoice', id: 'inv-1', to: 'verified', actor: user, auditEvent: 'invoice_verified', fields: { [bad]: 1 },
+      }), /bad field/);
+    }
   });
 });
