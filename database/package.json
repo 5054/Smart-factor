@@ -12,7 +12,8 @@
     "db:down": "docker compose down",
     "db:reset": "docker compose down -v && docker compose up -d --wait && npm run migrate && npm run seed",
     "migrate": "node --env-file=.env src/migrate.js",
-    "seed": "node --env-file=.env src/seed.js"
+    "seed": "node --env-file=.env src/seed.js",
+    "test": "node --env-file=.env --test --test-concurrency=1"
   },
   "dependencies": {
     "pg": "^8.23.1"

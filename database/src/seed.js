@@ -1,16 +1,10 @@
-// Loads the demo data in database/seeds. Synthetic data only.
-// Every seed file is written to be safe to run again (on conflict do nothing).
-import { fileURLToPath } from 'node:url';
-import { connect, inTransaction, sqlFiles } from './db.js';
+// npm run seed: loads the demo data in database/seeds. Synthetic data only.
+import { connect } from './db.js';
+import { runSeeds } from './migrations.js';
 
-const dir = fileURLToPath(new URL('../seeds', import.meta.url));
 const client = await connect();
-
 try {
-  for (const file of await sqlFiles(dir)) {
-    await inTransaction(client, () => client.query(file.sql));
-    console.log(`seeded ${file.name}`);
-  }
+  for (const name of await runSeeds(client)) console.log(`seeded ${name}`);
 } finally {
   await client.end();
 }
