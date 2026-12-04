@@ -128,7 +128,7 @@ Jobs live in `src/jobs/` and are scheduled by `server.js` (`JOBS_ENABLED=false` 
 
 Run one by hand (a demo, or after an outage): `npm run job:credit-notes`. It prints what it did.
 
-Flags are written as `flag_raised` audit events (`src/lib/flags.js`) until the `flags` table exists; then only `flags.raise()` changes.
+The job raises its flag through `flags.raise()` (`src/lib/flags.js`) into the `flags` table. A second credit note on an invoice whose flag is still open merges into that flag: its ID is added to `details.credit_notes`, `details.impact` is replaced with the latest figures, and a `flag_updated` audit event is written (`flag_raised` when a flag opens). Once the flag is resolved, the next credit note opens a new one. Only open flags are sent to the lender as `platform_checks.fraud_flags`.
 
 ## Database tests
 
