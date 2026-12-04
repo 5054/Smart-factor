@@ -17,6 +17,9 @@ import { createAuthService } from '../services/auth.js';
 import { createBuyerService } from '../services/buyer.js';
 import { createInvoiceService } from '../services/invoices.js';
 import { createZraAdminService } from '../services/zra-admin.js';
+import { createFlagService } from '../services/flags.js';
+import { createFlagRepository } from '../repositories/flags.js';
+import { flagRoutes } from './flags.js';
 import { zraAdminRoutes } from './admin-zra.js';
 import { authProtectedRoutes, authPublicRoutes } from './auth.js';
 import { invoiceRoutes } from './invoices.js';
@@ -53,7 +56,9 @@ export function buildServices({ db, config, fetch = globalThis.fetch, overrides 
   const jobs = {
     creditNotes: createCreditNoteJob({ db, repo: createCreditNoteRepository({ db }), audit, flags: createFlags({ audit }), vsdc }),
   };
-  return { auth, invoices, buyer, zraAdmin, financing, jobs };
+  // Review flags for both admin dashboards (Kondwani). Raised through lib/flags.js.
+  const flags = createFlagService({ db, repo: createFlagRepository({ db }), audit });
+  return { auth, invoices, buyer, zraAdmin, financing, jobs, flags };
 }
 
 const noDatabase = (_req, _res, next) => next(new ApiError(503, 'DATABASE_UNAVAILABLE', 'The database is not configured'));
@@ -67,9 +72,10 @@ export function mountPublicRoutes(router, { services, config }) {
 
 /** Routes behind the access token. */
 export function mountProtectedRoutes(router, { services }) {
-  if (!services) return router.use(['/me', '/invoices', '/buyer', '/admin', '/financing', '/wallets'], noDatabase);
+  if (!services) return router.use(['/me', '/invoices', '/buyer', '/admin', '/financing', '/wallets', '/flags'], noDatabase);
   router.use(authProtectedRoutes({ auth: services.auth }));
   router.use(invoiceRoutes({ invoices: services.invoices, buyer: services.buyer }));
   router.use(zraAdminRoutes({ zraAdmin: services.zraAdmin }));
   router.use(financingRoutes({ financing: services.financing }));
+  router.use(flagRoutes({ flags: services.flags }));
 }

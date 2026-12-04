@@ -41,6 +41,7 @@ The tests need the Docker database running; they never touch your development da
 | `002_invoices.sql` | `invoices`, `invoice_verifications`, `buyer_decisions`, `buyer_commitments` |
 | `003_financing.sql` | `consents`, `financing_requests`, `wallets`, `wallet_transactions` (+ `wallet_balances` view), `collections`, `settlement_legs` |
 | `004_audit.sql` | `status_transitions`, `audit_events` (hash-chained) + `audit_first_break()` |
+| `006_flags.sql` | `flags`: review flags for the two admin roles |
 
 **002** follows `financing-design.md` section 4, split to match Kelvin's records in `buyer-verification/`, so its in-memory store moves to PostgreSQL one-to-one:
 
@@ -65,7 +66,13 @@ The tests need the Docker database running; they never touch your development da
 - `status_transitions`: one row per state change, written by `transition()` in `api/src/lib/transitions.js`. Append-only.
 - `audit_events`: append-only. The database computes each `hash` (SHA-256 of the previous hash + the event's canonical JSON) under a lock, so concurrent writers keep one chain and callers can't set it. `audit_first_break()` returns the first broken event, or nothing; Kondwani's `GET /audit/verify` can call it.
 
-Still to come: `flags` (Kondwani); row-level security.
+**006** follows the `flags` table in `financing-design.md` section 4 (Kondwani):
+
+- One **open** flag per `(rule_code, invoice_id)` (a partial unique index). `api/src/lib/flags.js` raises with `INSERT ... ON CONFLICT (rule_code, invoice_id) WHERE status = 'open' DO UPDATE`, so a second credit note on a flagged invoice updates the open flag. Flags without an invoice never merge.
+- `outcome`, `resolved_by` and `resolved_at` are set together, only when `status = 'resolved'`. A resolved flag can't be changed, reopened or deleted (trigger); the next event opens a new flag.
+- `005` is `backend-status-transitions` (Ephraim); the runner applies whichever files are missing, so the two can land in either order.
+
+Still to come: row-level security.
 
 ## Seeded accounts
 
