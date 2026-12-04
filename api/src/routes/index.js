@@ -20,6 +20,9 @@ import { createZraAdminService } from '../services/zra-admin.js';
 import { createFlagService } from '../services/flags.js';
 import { createFlagRepository } from '../repositories/flags.js';
 import { flagRoutes } from './flags.js';
+import { createAuditLogService } from '../services/audit-log.js';
+import { createAuditLogRepository } from '../repositories/audit-log.js';
+import { auditRoutes } from './audit.js';
 import { zraAdminRoutes } from './admin-zra.js';
 import { authProtectedRoutes, authPublicRoutes } from './auth.js';
 import { invoiceRoutes } from './invoices.js';
@@ -58,7 +61,9 @@ export function buildServices({ db, config, fetch = globalThis.fetch, overrides 
   };
   // Review flags for both admin dashboards (Kondwani). Raised through lib/flags.js.
   const flags = createFlagService({ db, repo: createFlagRepository({ db }), audit });
-  return { auth, invoices, buyer, zraAdmin, financing, jobs, flags };
+  // The audit log and its chain check for both admin dashboards (§3.5).
+  const auditLog = createAuditLogService({ repo: createAuditLogRepository({ db }) });
+  return { auth, invoices, buyer, zraAdmin, financing, jobs, flags, auditLog };
 }
 
 const noDatabase = (_req, _res, next) => next(new ApiError(503, 'DATABASE_UNAVAILABLE', 'The database is not configured'));
@@ -72,10 +77,11 @@ export function mountPublicRoutes(router, { services, config }) {
 
 /** Routes behind the access token. */
 export function mountProtectedRoutes(router, { services }) {
-  if (!services) return router.use(['/me', '/invoices', '/buyer', '/admin', '/financing', '/wallets', '/flags'], noDatabase);
+  if (!services) return router.use(['/me', '/invoices', '/buyer', '/admin', '/financing', '/wallets', '/flags', '/audit'], noDatabase);
   router.use(authProtectedRoutes({ auth: services.auth }));
   router.use(invoiceRoutes({ invoices: services.invoices, buyer: services.buyer }));
   router.use(zraAdminRoutes({ zraAdmin: services.zraAdmin }));
   router.use(financingRoutes({ financing: services.financing }));
   router.use(flagRoutes({ flags: services.flags }));
+  router.use(auditRoutes({ auditLog: services.auditLog }));
 }
