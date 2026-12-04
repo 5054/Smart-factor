@@ -44,13 +44,13 @@ backend/<task>   →  pull request  →  backend   ┘   (leader only,
 
 1. Branch from `frontend` or `backend`, named `frontend/<task>` or `backend/<task>` (e.g. `frontend/buyer-confirm`, `backend/mock-zamtel`).
 2. Keep it small: one screen, one endpoint or one rule.
-3. Open a pull request into `frontend` or `backend`. The team leader approves.
+3. Open a pull request into `frontend` or `backend`. Any teammate can approve it (not your own).
 4. Rhoda tests `frontend` and `backend` together before a release.
 5. The team leader merges into `main` to deploy.
 
-Docs (`docs/`, README) go by pull request straight into `main`, approved by the team leader.
+Docs (`docs/`, README) go by pull request straight into `main`, approved by any teammate.
 
-`main`, `frontend` and `backend` are protected: direct pushes are rejected and every merge needs the team leader's approval.
+`main`, `frontend` and `backend` are protected: direct pushes are rejected and every merge needs one approval from any teammate.
 
 ## Users and roles
 

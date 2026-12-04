@@ -5,7 +5,7 @@
 set -euo pipefail
 REPO="${1:?usage: protect-branches.sh owner/repo}"
 
-# main: release branch. PR + 1 approval from the code owner (leader),
+# main: release branch. PR + 1 approval from any teammate with write access,
 # stale approvals dismissed, conversations resolved, linear history,
 # no force pushes, no deletion. Admin can bypass in an emergency.
 gh api -X PUT "repos/$REPO/branches/main/protection" --input - <<'JSON'
@@ -15,7 +15,7 @@ gh api -X PUT "repos/$REPO/branches/main/protection" --input - <<'JSON'
   "required_pull_request_reviews": {
     "required_approving_review_count": 1,
     "dismiss_stale_reviews": true,
-    "require_code_owner_reviews": true,
+    "require_code_owner_reviews": false,
     "require_last_push_approval": true
   },
   "restrictions": null,
@@ -29,7 +29,7 @@ gh api -X PUT "repos/$REPO/branches/main/protection" --input - <<'JSON'
 JSON
 
 # frontend and backend: long-lived integration branches.
-# PR + 1 approval, no force pushes, no deletion.
+# PR + 1 approval from any teammate, no force pushes, no deletion.
 for BRANCH in frontend backend; do
 gh api -X PUT "repos/$REPO/branches/$BRANCH/protection" --input - <<'JSON'
 {
@@ -38,7 +38,7 @@ gh api -X PUT "repos/$REPO/branches/$BRANCH/protection" --input - <<'JSON'
   "required_pull_request_reviews": {
     "required_approving_review_count": 1,
     "dismiss_stale_reviews": true,
-    "require_code_owner_reviews": true
+    "require_code_owner_reviews": false
   },
   "restrictions": null,
   "required_linear_history": false,
