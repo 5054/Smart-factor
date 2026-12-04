@@ -88,6 +88,18 @@ describe('ZRA-Admin businesses (PostgreSQL + mock VSDC)', { skip: url ? false : 
     assert.deepEqual(tpins(await api.request('GET', `${BASE}?tpin_status=pending_review`, { token: as.zra })), ['1000000004']);
   });
 
+  test('a rejected TPIN blocks new financing only; invoices can still be added', async () => {
+    const ndola = id['1000000003'];
+    assert.equal((await patch(ndola, { tpin_status: 'rejected', reason: 'TPIN belongs to another entity' })).status, 200);
+    await assert.rejects(world.services.zraAdmin.assertCanRequestFinancing(ndola),
+      (err) => err.status === 422 && err.code === 'TPIN_REJECTED');
+    const added = await world.submit(as.ndola, { mark_id: 'ZRA-MK-000124', buyer_tpin: '1000000004', gross_amount: '29000.00' });
+    assert.equal(added.status, 201);
+
+    assert.equal((await patch(ndola, { tpin_status: 'verified', reason: 'Confirmed with ZRA' })).status, 200);
+    await world.services.zraAdmin.assertCanRequestFinancing(ndola);
+  });
+
   test('changes need a reason and an actual change', async () => {
     const noReason = await patch(id['1000000002'], { compliance_status: 'non_compliant' });
     assert.equal(noReason.status, 400);
