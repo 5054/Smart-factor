@@ -203,6 +203,15 @@ They are made from audit events: `lib/audit.js` calls `lib/notify.js` after each
 
 The lender is never named (TD-04). To notify about a new event, add a rule there.
 
+## Audit log
+
+| Method and path | Roles | Query | Success |
+| --- | --- | --- | --- |
+| `GET /audit` | zamtel_admin, zra_admin | `?mark_id=&event_type=&actor=&from=&to=&limit=&cursor=` (dates `YYYY-MM-DD`, inclusive; `limit` up to 200, default 50) | `200 { items, next_cursor }` |
+| `GET /audit/verify` | zamtel_admin, zra_admin | — | `200 { valid: true, checked }` or `{ valid: false, checked, first_break: { event_id, problem } }` |
+
+An event is `{ event_id, event_type, mark_id, actor, payload, request_id, created_at, prev_hash, hash }`, newest first. Read-only: events are written by `lib/audit.js` in each feature's own transaction, and the database chains them (004). `verify` re-computes the whole chain with `audit_first_break()`; `checked` is how many events came before the first break (all of them when valid).
+
 ## Scheduled jobs
 
 Jobs live in `src/jobs/` and are scheduled by `server.js` (`JOBS_ENABLED=false` turns that off). Each is safe to run twice.
