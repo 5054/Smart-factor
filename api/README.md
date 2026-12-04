@@ -100,6 +100,8 @@ A business is `{ id, tpin, name, tpin_status, compliance_status, roles, vsdc, ne
 
 A change needs a `reason` and must change something (`409 NO_CHANGE`). Each one writes a `business_status_changed` audit event with the before and after values.
 
+`POST /admin/zra/credit-note-check` (zra_admin) runs the daily credit-note check now and returns what it found (`{ checked, flagged, unavailable, failed }`). It is the same job, safe to run twice: for a demo, or when the ZRA-Admin knows a credit note was just issued.
+
 **For Module 3 (TD-06):** `services.zraAdmin.assertCanRequestFinancing(supplierBusinessId)` throws `422 SUPPLIER_NOT_COMPLIANT` for a non-compliant supplier and `422 TPIN_REJECTED` for a supplier whose TPIN is `rejected`. Call it from the quote and the financing request; the database refuses a request from a non-compliant supplier as well (003). A rejected TPIN blocks new financing only (George's decision): the business can still add invoices and act as a buyer.
 
 ## Supplier wallets, VAT payments and dashboard
