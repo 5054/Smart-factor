@@ -21,6 +21,9 @@ import 'features/financing/data/mock_financing_service.dart';
 import 'features/home/role_home.dart';
 
 void main() {
+  // Flutter must be started before anything uses a plugin: restore() below reads
+  // secure storage. Without this the app hangs on its loading screen on a real device.
+  WidgetsFlutterBinding.ensureInitialized();
   final client = ApiClient(baseUrl: AppConfig.apiBaseUrl, timeout: AppConfig.apiTimeout);
   final AuthApi api = AppConfig.useMockAuth ? MockAuthApi() : HttpAuthApi(client);
   final TokenStore store = AppConfig.useMockAuth ? MemoryTokenStore() : SecureTokenStore();
