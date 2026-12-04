@@ -88,6 +88,32 @@ Invoice states: a confirmation or a question leaves the invoice `verified`; a di
 
 **For Module 3:** `services.buyer.canFinance(markId)` returns `{ allowed, reason }` (`INVOICE_NOT_VERIFIED`, `NOT_CONFIRMED`, `NOT_COMMITTED`, or `INVOICE_<STATUS>` when already financed and so on). Call it from the quote instead of re-checking Module 2's rules.
 
+## ZRA-Admin: TPINs and compliance
+
+| Method and path | Roles | Body / query | Success |
+| --- | --- | --- | --- |
+| `GET /admin/zra/businesses` | zra_admin | `?tpin_status=&compliance_status=&limit=&cursor=` | `200 { items, next_cursor }` |
+| `GET /admin/zra/businesses/{id}` | zra_admin | — | `200` business |
+| `PATCH /admin/zra/businesses/{id}` | zra_admin | `{ tpin_status?, compliance_status?, reason }` | `200` business |
+
+A business is `{ id, tpin, name, tpin_status, compliance_status, roles, vsdc, needs_review }`. `vsdc` is a live check on every request (`{ checked: true, compliant, simulated }`, or `{ checked: false, reason }` when the VSDC is down, which never fails the request). `needs_review` is true when the TPIN is `pending_review` or the stored compliance disagrees with the VSDC.
+
+A change needs a `reason` and must change something (`409 NO_CHANGE`). Each one writes a `business_status_changed` audit event with the before and after values.
+
+**For Module 3 (TD-06):** `services.zraAdmin.assertCanRequestFinancing(supplierBusinessId)` throws `422 SUPPLIER_NOT_COMPLIANT` for a non-compliant supplier. Call it from the quote and the financing request; the database refuses a request from a non-compliant supplier as well (003).
+
+## Scheduled jobs
+
+Jobs live in `src/jobs/` and are scheduled by `server.js` (`JOBS_ENABLED=false` turns that off). Each is safe to run twice.
+
+| Job | When | What it does |
+| --- | --- | --- |
+| Credit-note check | Daily at `CREDIT_NOTE_CHECK_AT` (06:30, server time) | For every financed, overdue or frozen invoice, asks the VSDC for credit notes. For each new one: records `credit_note_detected`, freezes the invoice (`financed → frozen`), puts the open financing on hold, recalculates the exposure with `applyCreditNotes`, and raises a `CREDIT_NOTE_AFTER_ADVANCE` flag for the ZRA-Admin. A VSDC outage skips the invoice until the next run. |
+
+Run one by hand (a demo, or after an outage): `npm run job:credit-notes`. It prints what it did.
+
+Flags are written as `flag_raised` audit events (`src/lib/flags.js`) until the `flags` table exists; then only `flags.raise()` changes.
+
 ## Database tests
 
 Tests named `*.db.test.js` need a migrated, seeded PostgreSQL and are skipped without one. They delete their own test rows (the invoice tests build and drop their own copy, since history tables are append-only), so use a throwaway database, never a shared one:

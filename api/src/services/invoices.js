@@ -4,6 +4,7 @@ import { DUPLICATE_CHECK } from '../../../buyer-verification/src/duplicate-check
 import { OUTCOMES, checkFromVsdc, createVerificationRecord } from '../../../buyer-verification/src/verification-record.js';
 import { toKwacha, toNgwee } from '../../../rules-engine/src/money.js';
 import { ApiError } from '../middleware/errors.js';
+import { decodeCursor, page } from '../lib/cursor.js';
 import { transition } from '../lib/transitions.js';
 
 // Slice 2: a supplier adds an invoice and sees it verified against ZRA
@@ -140,13 +141,9 @@ export function createInvoiceService({ db, repo, audit, vsdc }) {
 
     /** GET /invoices: own invoices (supplier), invoices addressed to me (buyer), all (admins). Newest first. */
     async list(user, { status = null, limit = DEFAULT_LIMIT, cursor = null }) {
-      const after = cursor ? readCursor(cursor) : null;
+      const after = cursor ? decodeCursor(cursor) : null;
       const rows = await repo.list({ scope: scopeOf(user), businessId: user.businessId, status, limit, after });
-      const page = rows.slice(0, limit);
-      return {
-        items: page.map(toInvoice),
-        next_cursor: rows.length > limit ? Buffer.from(page.at(-1).cursor_key).toString('base64url') : null,
-      };
+      return page(rows, limit, toInvoice);
     },
 
     /** GET /invoices/{mark_id}: the invoice, its verification, buyer decision, commitment, financing and timeline. */
@@ -182,14 +179,6 @@ export function createInvoiceService({ db, repo, audit, vsdc }) {
 
 function duplicate() {
   return new ApiError(409, 'DUPLICATE_MARK_ID', 'This invoice is already registered in Smart-Factor');
-}
-
-function readCursor(cursor) {
-  const [at, id] = Buffer.from(cursor, 'base64url').toString().split('|');
-  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}$/.test(at ?? '') || !/^[0-9a-f-]{36}$/.test(id ?? '')) {
-    throw new ApiError(400, 'VALIDATION_FAILED', 'The cursor is not valid. Start from the first page');
-  }
-  return [at, id];
 }
 
 const money = (ngwee) => (ngwee === null ? null : toKwacha(BigInt(ngwee)));
