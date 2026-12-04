@@ -25,6 +25,12 @@ export function loadConfig(env = process.env) {
     serviceTimeoutMs: toPositiveInt(env.SERVICE_TIMEOUT_MS, 5000),
     // Checks the signature on Zamtel callbacks. Without it, callbacks are refused.
     zamtelCallbackSecret: env.ZAMTEL_CALLBACK_SECRET || null,
+    // FR-I-006: an invoice is flagged for review when it is far above the supplier's usual invoices.
+    risk: Object.freeze({
+      unusualMultiplier: toPositiveInt(env.UNUSUAL_VALUE_MULTIPLIER, 3),
+      unusualMinHistory: toPositiveInt(env.UNUSUAL_VALUE_MIN_HISTORY, 3),
+      unusualFirstLimit: toAmount(env.UNUSUAL_VALUE_FIRST_LIMIT, '500000.00'),
+    }),
     // FR-I-008: a payout wallet changed this many days or fewer before a due date is held.
     payoutHoldDays: toPositiveInt(env.PAYOUT_HOLD_DAYS, 14),
     production,
@@ -58,6 +64,12 @@ function toPort(value, fallback) {
   const port = Number(value);
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error(`PORT must be 1-65535, got ${value}`);
   return port;
+}
+
+function toAmount(value, fallback) {
+  if (value === undefined || value === '') return fallback;
+  if (!/^\d{1,13}\.\d{2}$/.test(value)) throw new Error(`Expected an amount like 500000.00, got ${value}`);
+  return value;
 }
 
 function toPositiveInt(value, fallback) {

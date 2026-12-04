@@ -27,7 +27,7 @@ For a database, start Ephraim's PostgreSQL first (`cd database && npm run db:up 
 | Piece | File | What it does |
 | --- | --- | --- |
 | Request ID | `src/middleware/request-id.js` | `X-Request-Id` on every response, for logs and audit events |
-| Auth | `src/middleware/auth.js` | `authenticate` verifies the session token (HS256) and sets `req.user = { id, businessId, role }`. Tokens are issued by the auth routes (Ephraim) |
+| Auth | `src/middleware/auth.js` | `authenticate` verifies the session token (HS256) and sets `req.user = { id, businessId, role }`. Tokens are issued by the auth routes (Ephraim). With a database it also looks the account up on every request: a suspended account gets `403 ACCOUNT_SUSPENDED` at once, even with an access token issued before the suspension, and a token for an account that no longer exists gets `401` (FR-A-007) |
 | Roles | `src/middleware/auth.js` | `requireRole('buyer')`, `requireRole('zamtel_admin', 'zra_admin')`; anything else gets `403 FORBIDDEN` |
 | Validation | `src/middleware/validate.js` | `validate({ body, query, params })` with zod schemas; handlers read the checked values from `req.valid` |
 | Errors | `src/middleware/errors.js` | `throw new ApiError(status, code, message, details?)`; every error leaves in the contract format |
@@ -100,6 +100,8 @@ A business is `{ id, tpin, name, tpin_status, compliance_status, roles, vsdc, ne
 
 A change needs a `reason` and must change something (`409 NO_CHANGE`). Each one writes a `business_status_changed` audit event with the before and after values.
 
+`POST /admin/zra/credit-note-check` (zra_admin) runs the daily credit-note check now and returns what it found (`{ checked, flagged, unavailable, failed }`). It is the same job, safe to run twice: for a demo, or when the ZRA-Admin knows a credit note was just issued.
+
 **For Module 3 (TD-06):** `services.zraAdmin.assertCanRequestFinancing(supplierBusinessId)` throws `422 SUPPLIER_NOT_COMPLIANT` for a non-compliant supplier and `422 TPIN_REJECTED` for a supplier whose TPIN is `rejected`. Call it from the quote and the financing request; the database refuses a request from a non-compliant supplier as well (003). A rejected TPIN blocks new financing only (George's decision): the business can still add invoices and act as a buyer.
 
 ## Supplier wallets, VAT payments and dashboard
@@ -127,9 +129,35 @@ Each VAT item is `{ business_id, tpin, name, tpin_status, compliance_status, vat
 - **Late** follows the VAT return: VAT set aside in a month is due by the **18th of the next month**. Payments, completed or still on their way, cover the oldest VAT first. A supplier is late when VAT set aside before a passed 18th is still not covered; `oldest_unpaid` says which invoice and by when. `as_of` shows the list as of another day (demos, planning).
 - The VAT wallet is a set-aside, not the final VAT liability (BR-07): the VAT return decides what is owed. The list is for follow-up, not a tax assessment.
 
+## ZRA-Admin: credit-note review
+
+| Method and path | Roles | Body | Success |
+| --- | --- | --- | --- |
+| `GET /admin/zra/credit-note-reviews` | zra_admin | — | `200 { items }`: frozen invoices with their financing, the credit notes recorded, the rules engine's recalculation (`impact`), money already paid into escrow, and the two options |
+| `POST /admin/zra/credit-note-reviews/{mark_id}` | zra_admin | `{ outcome: continue \| adjust, reason }` | `200 { outcome, payable, payouts_sent, financing }` · `409 NOT_FROZEN / PAID_MORE_THAN_ADJUSTED` |
+
+The daily credit-note check freezes a financed invoice and puts its financing on hold (docs/flows.md "Credit note after financing"). The ZRA-Admin then decides, and either way the invoice is unfrozen (`invoice_unfrozen`), the financing returns to the state it was held from (`financing_resumed`), the `CREDIT_NOTE_AFTER_ADVANCE` flag is resolved with the reason, and `credit_note_review_decided` records the decision:
+
+- **`continue`**: the credit note doesn't change what the buyer pays (e.g. it was issued in error or settled outside Smart-Factor). Settlement goes on as invoiced.
+- **`adjust`**: the buyer now pays the reduced amount from `applyCreditNotes` (K58,000 in the K69,600 example). It is stored in `credit_note_adjustments` (009) and settlement uses it: what the buyer is asked to pay, when the invoice counts as fully paid, and the split (the financing partner is still repaid first). Refused if the buyer has already paid more than that.
+
+If the buyer paid while the invoice was frozen, that money waited in escrow (`collection_held`); it settles as soon as the decision is made. Money already paid out is never reversed automatically. The financing view shows `payable` and `adjusted`.
+
 ## Review flags
 
 Flags start a review; they are never proof of fraud. They are raised by the system through `lib/flags.js` (credit-note job, financing, reconciliation) and stored in `flags` (006).
+
+**Which flags are raised, and where:**
+
+| Rule | When | Assigned to | Raised by |
+| --- | --- | --- | --- |
+| `UNUSUAL_VALUE` (FR-I-006) | An invoice is verified at more than `UNUSUAL_VALUE_MULTIPLIER` (3) times the supplier's average over their other registered invoices, once they have `UNUSUAL_VALUE_MIN_HISTORY` (3); before that, above `UNUSUAL_VALUE_FIRST_LIMIT` (K500,000.00) | zra_admin | `lib/fraud-rules.js`, from `services/invoices.js` |
+| `CREDIT_NOTE_AFTER_ADVANCE` (FR-I-005) | The daily check finds a credit note on an invoice with money out | zra_admin | `jobs/credit-notes.js` |
+| `WALLET_CHANGED_BEFORE_SETTLEMENT` (FR-I-008) | A payout wallet changed close to a settlement | zamtel_admin | `services/wallets.js` |
+| `LENDER_TERMS_MISMATCH` | The lender's figures don't match the rules engine's | zamtel_admin | `services/financing.js` |
+| `PAYOUT_FAILED`, `DAY_ONE_PAYOUT_FAILED`, `BUYER_PAYMENT_OVERDUE`, `AUDIT_CHAIN_BROKEN` | See "Scheduled jobs" | zamtel_admin / zra_admin | `jobs/` |
+
+A flag never rejects or blocks anything by itself (FR-I-010): the invoice stays verified and the supplier is not told. While a flag on an invoice is open it is sent to the lender in `platform_checks.fraud_flags`, so a financing request is referred until someone reviews it. Each `UNUSUAL_VALUE` flag's `details` say why (`rule`, the invoice total, the baseline average and largest, how many invoices, the multiplier or limit, and a `because` sentence).
 
 | Method and path | Roles | Body / query | Success |
 | --- | --- | --- | --- |

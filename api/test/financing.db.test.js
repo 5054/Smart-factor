@@ -301,7 +301,8 @@ describe('financing end to end (PostgreSQL)', { skip: url ? false : 'set TEST_DA
       });
       assert.equal(result, 'on_hold');
       assert.equal(await state(id), 'on_hold');
-      assert.deepEqual(await flagsFor('ZRA-MK-000127'), ['LENDER_TERMS_MISMATCH']);
+      // K1,044,000 from a supplier with no history is also flagged as unusual when verified (FR-I-006).
+      assert.deepEqual(await flagsFor('ZRA-MK-000127'), ['UNUSUAL_VALUE', 'LENDER_TERMS_MISMATCH']);
     });
 
     test('zero-rated (000125): the lender answers later; Day 1 pays only the operating wallet', async () => {

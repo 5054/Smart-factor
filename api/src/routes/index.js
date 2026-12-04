@@ -33,6 +33,9 @@ import { createNotificationService } from '../services/notifications.js';
 import { createNotificationRepository } from '../repositories/notifications.js';
 import { notificationRoutes } from './notifications.js';
 import { createVatReminderJob } from '../jobs/vat-reminder.js';
+import { createCreditNoteReviewService } from '../services/credit-note-reviews.js';
+import { createCreditNoteReviewRepository } from '../repositories/credit-note-reviews.js';
+import { creditNoteReviewRoutes } from './credit-note-reviews.js';
 import { createWalletService } from '../services/wallets.js';
 import { createWalletRepository } from '../repositories/wallets.js';
 import { walletRoutes } from './wallets.js';
@@ -57,7 +60,8 @@ export function buildServices({ db, config, fetch = globalThis.fetch, overrides 
   // Every audit event can notify the people it concerns, in the same transaction (lib/notify.js).
   const notifier = createNotifier();
   const audit = createAudit({ onEvent: notifier.fromEvent });
-  const invoices = createInvoiceService({ db, repo: invoiceRepo, audit, vsdc });
+  // Fraud rules (FR-I-006) raise review flags for the ZRA-Admin when an invoice is verified.
+  const invoices = createInvoiceService({ db, repo: invoiceRepo, audit, vsdc, flags: createFlags({ audit }), riskSettings: config.risk });
   // buyer.canFinance(markId) is Module 2's eligibility check for Module 3's quote.
   const buyer = createBuyerService({ db, repo: invoiceRepo, audit, invoices });
   // zraAdmin.assertCanRequestFinancing(businessId) is the TD-06 compliance check for Module 3.
@@ -71,8 +75,9 @@ export function buildServices({ db, config, fetch = globalThis.fetch, overrides 
     db, repo: createWalletRepository({ db }), audit, flags: createFlags({ audit }), auth, zamtel,
     payoutHoldDays: config.payoutHoldDays,
   });
+  const financingRepo = createFinancingRepository({ db });
   const financing = createFinancingService({
-    db, repo: createFinancingRepository({ db }), audit, flags: createFlags({ audit }), buyer, zraAdmin, vsdc,
+    db, repo: financingRepo, audit, flags: createFlags({ audit }), buyer, zraAdmin, vsdc,
     lender, zamtel, callbackSecret: config.zamtelCallbackSecret, onOtherPayout: wallets.onVatPayout,
   });
   // Scheduled jobs share the same clients (docs/backend-design.md §5); server.js schedules them.
@@ -93,7 +98,11 @@ export function buildServices({ db, config, fetch = globalThis.fetch, overrides 
   // The ZRA-Admin's oversight dashboard: totals and VAT per supplier (§3.5).
   const oversight = createOversightService({ repo: createOversightRepository({ db }) });
   const notifications = createNotificationService({ repo: createNotificationRepository({ db }) });
-  return { auth, invoices, buyer, zraAdmin, financing, jobs, flags, wallets, oversight, notifications };
+  // The ZRA-Admin's decision after a credit note on a financed invoice: unfreeze and settle (flows.md).
+  const creditNoteReviews = createCreditNoteReviewService({
+    db, repo: createCreditNoteReviewRepository({ db }), audit, financing, financingRepo,
+  });
+  return { auth, invoices, buyer, zraAdmin, financing, jobs, flags, wallets, oversight, notifications, creditNoteReviews };
 }
 
 const noDatabase = (_req, _res, next) => next(new ApiError(503, 'DATABASE_UNAVAILABLE', 'The database is not configured'));
@@ -110,10 +119,11 @@ export function mountProtectedRoutes(router, { services }) {
   if (!services) return router.use(['/me', '/invoices', '/buyer', '/admin', '/financing', '/wallets', '/flags', '/vat', '/supplier', '/oversight', '/notifications'], noDatabase);
   router.use(authProtectedRoutes({ auth: services.auth }));
   router.use(invoiceRoutes({ invoices: services.invoices, buyer: services.buyer }));
-  router.use(zraAdminRoutes({ zraAdmin: services.zraAdmin }));
+  router.use(zraAdminRoutes({ zraAdmin: services.zraAdmin, creditNoteCheck: services.jobs.creditNotes }));
   router.use(financingRoutes({ financing: services.financing }));
   router.use(flagRoutes({ flags: services.flags }));
   router.use(walletRoutes({ wallets: services.wallets }));
   router.use(oversightRoutes({ oversight: services.oversight }));
   router.use(notificationRoutes({ notifications: services.notifications }));
+  router.use(creditNoteReviewRoutes({ creditNoteReviews: services.creditNoteReviews }));
 }

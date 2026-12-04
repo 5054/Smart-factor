@@ -45,6 +45,8 @@ The tests need the Docker database running; they never touch your development da
 | `007_vat_payments.sql` | `vat_payments`: VAT paid from the supplier's VAT wallet |
 | `008_notifications.sql` | `notifications` (to a business or an admin role), `notification_reads` (per user) |
 
+| `009_credit_note_adjustments.sql` | `credit_note_adjustments`: the ZRA-Admin's agreed reduced amount after a credit note |
+
 **002** follows `financing-design.md` section 4, split to match Kelvin's records in `buyer-verification/`, so its in-memory store moves to PostgreSQL one-to-one:
 
 - `invoices`: one row per supplier and Mark ID. A Mark ID can be **registered** (verified or later) only once across all suppliers (FR-C-006); failed attempts don't block a retry.
@@ -81,6 +83,8 @@ The tests need the Docker database running; they never touch your development da
 - The money is the ledger line: one `wallet_transactions` debit (`vat_payment`) when it completes.
 
 **008** holds in-app notifications (`GET /notifications`). Each goes to exactly one recipient: a business (all its users) or an admin role. Most are made from an audit event in the same transaction and link to it (`event_id`), one per event and recipient. Append-only; read state is per user in `notification_reads`.
+
+**009** records the ZRA-Admin's decision to reduce what the buyer pays after a credit note on a financed invoice (`POST /admin/zra/credit-note-reviews/{mark_id}` with `adjust`). One row per financing, append-only; net + VAT = gross, at least one credit note, and strictly below the invoice total. The API settles against it instead of the invoice total.
 
 Still to come: row-level security.
 
