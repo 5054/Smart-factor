@@ -42,6 +42,7 @@ The tests need the Docker database running; they never touch your development da
 | `003_financing.sql` | `consents`, `financing_requests`, `wallets`, `wallet_transactions` (+ `wallet_balances` view), `collections`, `settlement_legs` |
 | `004_audit.sql` | `status_transitions`, `audit_events` (hash-chained) + `audit_first_break()` |
 | `006_flags.sql` | `flags`: review flags for the two admin roles |
+| `007_vat_payments.sql` | `vat_payments`: VAT paid from the supplier's VAT wallet |
 
 **002** follows `financing-design.md` section 4, split to match Kelvin's records in `buyer-verification/`, so its in-memory store moves to PostgreSQL one-to-one:
 
@@ -71,6 +72,12 @@ The tests need the Docker database running; they never touch your development da
 - One **open** flag per `(rule_code, invoice_id)` (a partial unique index). `api/src/lib/flags.js` raises with `INSERT ... ON CONFLICT (rule_code, invoice_id) WHERE status = 'open' DO UPDATE`, so a second credit note on a flagged invoice updates the open flag. Flags without an invoice never merge.
 - `outcome`, `resolved_by` and `resolved_at` are set together, only when `status = 'resolved'`. A resolved flag can't be changed, reopened or deleted (trigger); the next event opens a new flag.
 - `005` is `backend-status-transitions` (Ephraim); the runner applies whichever files are missing, so the two can land in either order.
+
+**007** records VAT payments (`POST /vat/payments`) while Zamtel works on them, so the same VAT can't be promised twice, and so VAT oversight can add up what was paid:
+
+- only from the business's own `supplier_vat` wallet; one payment per `(business_id, idempotency_key)`;
+- `pending → completed | failed`, `failed → pending` (a retry); a completed payment needs Zamtel's reference and is final; amount, wallet and key never change; never deleted.
+- The money is the ledger line: one `wallet_transactions` debit (`vat_payment`) when it completes.
 
 Still to come: row-level security.
 
