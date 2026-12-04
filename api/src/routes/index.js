@@ -44,7 +44,7 @@ export function buildServices({ db, config, fetch = globalThis.fetch, overrides 
   // Module 3: financing, wallets, buyer payment and settlement (Ephraim).
   const timeoutMs = config.serviceTimeoutMs;
   const financing = createFinancingService({
-    db, repo: createFinancingRepository({ db }), audit, buyer, zraAdmin, vsdc,
+    db, repo: createFinancingRepository({ db }), audit, flags: createFlags({ audit }), buyer, zraAdmin, vsdc,
     lender: overrides.lender ?? createLenderClient({ baseUrl: config.services.lender, timeoutMs, fetch }),
     zamtel: overrides.zamtel ?? createZamtelClient({ baseUrl: config.services.zamtel, timeoutMs, fetch }),
     callbackSecret: config.zamtelCallbackSecret,

@@ -26,7 +26,9 @@ const SYSTEM = { userId: null, kind: 'system' };
 const ADMIN_ROLES = new Set(['zamtel_admin', 'zra_admin']);
 const DAY_ONE = { advance_operating: ['operating_ngwee', 'supplier_operating'], advance_vat: ['vat_setaside_ngwee', 'supplier_vat'] };
 const LEGS = { lender_repayment: 'to_lender', supplier_residual: 'to_supplier' };
-const PAYABLE = ['awaiting_buyer_payment', 'overdue', 'payment_received', 'settlement_processing'];
+// On hold or under review, the buyer can still pay on the due date: the money waits in
+// escrow (collection_held) and only the payouts are frozen (flows.md, "Credit note after financing").
+const PAYABLE = ['awaiting_buyer_payment', 'overdue', 'payment_received', 'settlement_processing', 'on_hold', 'under_review'];
 
 const kw = (ngwee) => toKwacha(BigInt(ngwee));
 const rateToBp = (rate) => Number(applyRate(10000n, rate));
@@ -52,7 +54,7 @@ const quoteOf = (f) => ({
   term_days: days(f.requested_on, f.due_date),
 });
 
-export function createFinancingService({ db, repo, audit, buyer, zraAdmin, vsdc, lender, zamtel, callbackSecret, terms = DEFAULT_TERMS }) {
+export function createFinancingService({ db, repo, audit, flags, buyer, zraAdmin, vsdc, lender, zamtel, callbackSecret, terms = DEFAULT_TERMS }) {
   // ------------------------------------------------------------ eligibility
 
   async function eligibility(runner, user, markId, lock = false) {
@@ -113,7 +115,8 @@ export function createFinancingService({ db, repo, audit, buyer, zraAdmin, vsdc,
       due_date: f.due_date,
       requested_advance: kw(f.advance_ngwee),
       interest_rate: bpToRate(f.interest_rate_bp),
-      platform_checks: { vsdc_verified: true, fraud_flags: [] },
+      // Open review flags (e.g. from the credit-note job) make the lender refer the request.
+      platform_checks: { vsdc_verified: true, fraud_flags: await repo.openFlags(f.mark_id) },
     });
     // No answer: the request stays pending_lender_decision; the follow-up job decides later.
     if (!answer.ok) return null;
@@ -137,12 +140,17 @@ export function createFinancingService({ db, repo, audit, buyer, zraAdmin, vsdc,
           approved = applyLenderDecision(invoiceOf(f), quoteOf(f), answer);
         } catch (err) {
           if (!(err instanceof RulesError)) throw err;
-          // The lender's figures don't match ours: never trust them silently.
-          await audit.write(client, {
-            event_type: 'lender_answer_refused', mark_id: f.mark_id, actor: 'system', request_id: requestId,
-            payload: { financing_id: f.id, code: err.code, message: err.message },
+          // The lender's figures don't match ours: never trust them silently. Hold it for a person.
+          await transition(client, audit, {
+            ...base, to: 'on_hold', auditEvent: 'lender_answer_refused', reason: `${err.code}: ${err.message}`,
+            fields: { held_from: f.state, lender_terms: answer },   // 005 also sets held_from itself
           });
-          return null;
+          await flags.raise(client, {
+            rule_code: 'LENDER_TERMS_MISMATCH', assigned_role: 'zamtel_admin', mark_id: f.mark_id,
+            invoice_id: f.invoice_id, financing_id: f.id, request_id: requestId,
+            details: { code: err.code, message: err.message },
+          });
+          return 'on_hold';
         }
         await transition(client, audit, {
           ...base, to: 'approved', auditEvent: 'financing_approved', reason: 'Approved by the licensed financing partner',
@@ -401,7 +409,11 @@ export function createFinancingService({ db, repo, audit, buyer, zraAdmin, vsdc,
       };
     },
 
-    /** POST /financing (supplier): accept the offer. A repeat for the same invoice returns the same financing. */
+    /**
+     * POST /financing (supplier): accept the offer. Idempotent by invoice, not by an Idempotency-Key header
+     * (backend-design rule 5): an invoice has at most one live financing, so a repeat for the same
+     * invoice, with any key or none, returns the same financing (200) and sends nothing to the lender again.
+     */
     async request(user, { mark_id: rawMarkId, accept, consent }, requestId) {
       if (accept !== true || consent !== true) {
         throw new ApiError(400, 'CONSENT_REQUIRED', 'Accept the offer and agree to share the invoice with the financing partner');
@@ -523,6 +535,7 @@ export function createFinancingService({ db, repo, audit, buyer, zraAdmin, vsdc,
 
     // For the follow-up jobs (next PR) and tests.
     askLender,
+    applyLenderAnswer,
     disburse,
   };
 }

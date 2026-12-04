@@ -96,11 +96,12 @@ describe('financing end to end (PostgreSQL)', { skip: url ? false : 'set TEST_DA
         zamtelCallbackSecret: SECRET,
       };
       const services = buildServices({ db, config });
-      return startApp({
+      const app = await startApp({
         config, db,
         mountPublic: (router) => mountPublicRoutes(router, { services, config }),
         mount: (router) => mountProtectedRoutes(router, { services }),
       });
+      return { ...app, services };
     };
     api = await start(mocks.lender.url);
     deadLenderApi = await start('http://127.0.0.1:9');   // nothing listens there: the lender is down
@@ -111,6 +112,7 @@ describe('financing end to end (PostgreSQL)', { skip: url ? false : 'set TEST_DA
     await addAndCommit(as.kafue, as.lusaka, 'ZRA-MK-000126', '1000000002', '69600.00');
     await addAndCommit(as.kafue, as.lusaka, 'ZRA-MK-000127', '1000000002', '1044000.00');
     await addAndCommit(as.ndola, as.kabwe, 'ZRA-MK-000128', '1000000009', '46400.00');
+    await addAndCommit(as.ndola, as.kitwe, 'ZRA-MK-000124', '1000000004', '29000.00');
   });
 
   after(async () => {
@@ -278,12 +280,70 @@ describe('financing end to end (PostgreSQL)', { skip: url ? false : 'set TEST_DA
     });
   });
 
+  describe('when things go wrong', () => {
+    const financingOf = async (mark) =>
+      (await sql('SELECT f.id FROM financing_requests f JOIN invoices i ON i.id = f.invoice_id WHERE i.mark_id = $1', [mark])).rows[0].id;
+    const flagsFor = async (mark) =>
+      (await sql("SELECT payload ->> 'rule_code' AS r FROM audit_events WHERE event_type = 'flag_raised' AND mark_id = $1", [mark])).rows.map((r) => r.r);
+
+    test("lender figures that don't match ours: on hold, flagged for the Zamtel-Admin", async () => {
+      const id = await financingOf('ZRA-MK-000127');   // referred earlier
+      const result = await api.services.financing.applyLenderAnswer(id, {
+        advance_id: 'LND-ADV-X', decision: 'approved', approved_amount: '500000.00', interest_amount: '1.00', repayment_amount: '500001.00',
+      });
+      assert.equal(result, 'on_hold');
+      assert.equal(await state(id), 'on_hold');
+      assert.deepEqual(await flagsFor('ZRA-MK-000127'), ['LENDER_TERMS_MISMATCH']);
+    });
+
+    test('zero-rated (000125): the lender answers later; Day 1 pays only the operating wallet', async () => {
+      const id = await financingOf('ZRA-MK-000125');   // left pending when the lender was down
+      assert.equal(await api.services.financing.askLender(id), 'approved');
+      await runZamtel();
+      assert.equal(await state(id), 'awaiting_buyer_payment');
+      const parts = (await sql("SELECT purpose FROM wallet_transactions WHERE financing_id = $1 AND direction = 'credit'", [id])).rows;
+      assert.deepEqual(parts.map((p) => p.purpose), ['advance_operating']);
+    });
+
+    test('on hold, the buyer can still pay: the money waits in escrow, nothing is paid out', async () => {
+      const id = await financingOf('ZRA-MK-000125');
+      await sql("UPDATE financing_requests SET state = 'on_hold', held_from = 'awaiting_buyer_payment' WHERE id = $1", [id]);
+      const pay = await call('POST', '/invoices/ZRA-MK-000125/payment', as.lusaka,
+        { payer_wallet: 'ZM-WAL-260970000002' }, { 'Idempotency-Key': 'pay-125' });
+      assert.equal(pay.status, 202);
+      await runZamtel();
+      const { body } = await call('GET', `/financing/${id}`, as.kafue);
+      assert.equal(body.state, 'on_hold');
+      assert.equal(body.collected, '50000.00');
+      assert.deepEqual(body.payouts, []);
+      const held = await sql("SELECT count(*)::int AS n FROM audit_events WHERE event_type = 'collection_held' AND mark_id = 'ZRA-MK-000125'");
+      assert.equal(held.rows[0].n, 1);
+    });
+
+    test('a failed payout leg: the lender is paid, the supplier leg fails, and it is not settled', async () => {
+      const { body: req } = await call('POST', '/financing', as.ndola, { mark_id: 'ZRA-MK-000124', accept: true, consent: true });
+      assert.equal(req.state, 'approved');
+      await runZamtel();
+      assert.equal(req.state && (await call('GET', `/financing/${req.financing_id}`, as.ndola)).body.state, 'awaiting_buyer_payment');
+      // The supplier's wallet becomes unreachable before settlement (the mock fails wallets containing FAIL).
+      await sql("UPDATE wallets SET provider_wallet_ref = 'ZM-WAL-FAIL-0003' WHERE provider_wallet_ref = 'ZM-WAL-260970000003'");
+      const pay = await call('POST', '/invoices/ZRA-MK-000124/payment', as.kitwe,
+        { payer_wallet: 'ZM-WAL-260970000004' }, { 'Idempotency-Key': 'pay-124' });
+      assert.equal(pay.status, 202);
+      await runZamtel();
+      const { body } = await call('GET', `/financing/${req.financing_id}`, as.ndola);
+      assert.equal(body.state, 'settlement_processing');
+      assert.deepEqual(body.payouts.map((p) => [p.leg, p.state]), [['lender_repayment', 'completed'], ['supplier_residual', 'failed']]);
+      assert.equal(await invoiceStatus('ZRA-MK-000124'), 'financed');
+    });
+  });
+
   describe('views', () => {
     test('suppliers see only their own financing; the Zamtel-Admin sees all', async () => {
       assert.equal((await call('GET', `/financing/${financingId}`, as.ndola)).status, 404);
       const mine = (await call('GET', '/financing', as.kafue)).body.items.map((f) => f.mark_id).sort();
       assert.deepEqual(mine, ['ZRA-MK-000123', 'ZRA-MK-000125', 'ZRA-MK-000127']);
-      assert.equal((await call('GET', '/financing', as.zamtelAdmin)).body.items.length, 4);
+      assert.equal((await call('GET', '/financing', as.zamtelAdmin)).body.items.length, 5);
     });
 
     test('every state change is in the audit chain, and the chain is intact', async () => {
