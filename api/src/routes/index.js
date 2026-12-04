@@ -40,6 +40,9 @@ import { walletRoutes } from './wallets.js';
 import { createZamtelAdminService } from '../services/zamtel-admin.js';
 import { createZamtelAdminRepository } from '../repositories/zamtel-admin.js';
 import { zamtelAdminRoutes } from './admin-zamtel.js';
+import { createAuditLogService } from '../services/audit-log.js';
+import { createAuditLogRepository } from '../repositories/audit-log.js';
+import { auditRoutes } from './audit.js';
 import { zraAdminRoutes } from './admin-zra.js';
 import { authProtectedRoutes, authPublicRoutes } from './auth.js';
 import { invoiceRoutes } from './invoices.js';
@@ -95,6 +98,8 @@ export function buildServices({ db, config, fetch = globalThis.fetch, overrides 
   const flags = createFlagService({ db, repo: createFlagRepository({ db }), audit });
   // The Zamtel-Admin: lending queue, escrow, settlement retries and accounts (§3.4).
   const zamtelAdmin = createZamtelAdminService({ db, repo: createZamtelAdminRepository({ db }), audit, financing, zamtel, vsdc });
+  // The audit log and its chain check for both admin dashboards (§3.5).
+  const auditLog = createAuditLogService({ repo: createAuditLogRepository({ db }) });
   // The ZRA-Admin's oversight dashboard: totals and VAT per supplier (§3.5).
   const oversight = createOversightService({ repo: createOversightRepository({ db }) });
   // Payout holds (FR-I-008): the Zamtel-Admin releases a held payout wallet and the waiting payouts go out.
@@ -103,7 +108,7 @@ export function buildServices({ db, config, fetch = globalThis.fetch, overrides 
   const creditNoteReviews = createCreditNoteReviewService({
     db, repo: createCreditNoteReviewRepository({ db }), audit, financing, financingRepo,
   });
-  return { auth, invoices, buyer, zraAdmin, financing, jobs, flags, wallets, oversight, zamtelAdmin, creditNoteReviews, payoutHolds };
+  return { auth, invoices, buyer, zraAdmin, financing, jobs, flags, wallets, oversight, zamtelAdmin, creditNoteReviews, payoutHolds, auditLog };
 }
 
 const noDatabase = (_req, _res, next) => next(new ApiError(503, 'DATABASE_UNAVAILABLE', 'The database is not configured'));
@@ -117,7 +122,7 @@ export function mountPublicRoutes(router, { services, config }) {
 
 /** Routes behind the access token. */
 export function mountProtectedRoutes(router, { services }) {
-  if (!services) return router.use(['/me', '/invoices', '/buyer', '/admin', '/financing', '/wallets', '/flags', '/vat', '/supplier', '/oversight'], noDatabase);
+  if (!services) return router.use(['/me', '/invoices', '/buyer', '/admin', '/financing', '/wallets', '/flags', '/vat', '/supplier', '/oversight', '/audit'], noDatabase);
   router.use(authProtectedRoutes({ auth: services.auth }));
   router.use(invoiceRoutes({ invoices: services.invoices, buyer: services.buyer }));
   router.use(zraAdminRoutes({ zraAdmin: services.zraAdmin, creditNoteCheck: services.jobs.creditNotes }));
@@ -126,6 +131,7 @@ export function mountProtectedRoutes(router, { services }) {
   router.use(walletRoutes({ wallets: services.wallets }));
   router.use(oversightRoutes({ oversight: services.oversight }));
   router.use(zamtelAdminRoutes({ zamtelAdmin: services.zamtelAdmin }));
+  router.use(auditRoutes({ auditLog: services.auditLog }));
   router.use(payoutHoldRoutes({ payoutHolds: services.payoutHolds }));
   router.use(creditNoteReviewRoutes({ creditNoteReviews: services.creditNoteReviews }));
 }
