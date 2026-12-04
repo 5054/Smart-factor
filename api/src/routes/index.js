@@ -8,6 +8,11 @@ import { createCreditNoteRepository } from '../repositories/credit-notes.js';
 import { createAuthRepository } from '../repositories/auth.js';
 import { createBusinessRepository } from '../repositories/businesses.js';
 import { createInvoiceRepository } from '../repositories/invoices.js';
+import { createFinancingRepository } from '../repositories/financing.js';
+import { createLenderClient } from '../clients/lender.js';
+import { createZamtelClient } from '../clients/zamtel.js';
+import { createFinancingService } from '../services/financing.js';
+import { financingRoutes, zamtelCallbackRoutes } from './financing.js';
 import { createAuthService } from '../services/auth.js';
 import { createBuyerService } from '../services/buyer.js';
 import { createInvoiceService } from '../services/invoices.js';
@@ -36,25 +41,35 @@ export function buildServices({ db, config, fetch = globalThis.fetch, overrides 
   const buyer = createBuyerService({ db, repo: invoiceRepo, audit, invoices });
   // zraAdmin.assertCanRequestFinancing(businessId) is the TD-06 compliance check for Module 3.
   const zraAdmin = createZraAdminService({ db, repo: createBusinessRepository({ db }), audit, vsdc });
+  // Module 3: financing, wallets, buyer payment and settlement (Ephraim).
+  const timeoutMs = config.serviceTimeoutMs;
+  const financing = createFinancingService({
+    db, repo: createFinancingRepository({ db }), audit, flags: createFlags({ audit }), buyer, zraAdmin, vsdc,
+    lender: overrides.lender ?? createLenderClient({ baseUrl: config.services.lender, timeoutMs, fetch }),
+    zamtel: overrides.zamtel ?? createZamtelClient({ baseUrl: config.services.zamtel, timeoutMs, fetch }),
+    callbackSecret: config.zamtelCallbackSecret,
+  });
   // Scheduled jobs share the same clients (docs/backend-design.md §5); server.js schedules them.
   const jobs = {
     creditNotes: createCreditNoteJob({ db, repo: createCreditNoteRepository({ db }), audit, flags: createFlags({ audit }), vsdc }),
   };
-  return { auth, invoices, buyer, zraAdmin, jobs };
+  return { auth, invoices, buyer, zraAdmin, financing, jobs };
 }
 
 const noDatabase = (_req, _res, next) => next(new ApiError(503, 'DATABASE_UNAVAILABLE', 'The database is not configured'));
 
 /** Routes that need no access token: sign-up and sign-in. */
 export function mountPublicRoutes(router, { services, config }) {
-  if (!services) return router.use('/auth', noDatabase);
+  if (!services) return router.use(['/auth', '/callbacks'], noDatabase);
   router.use(authPublicRoutes({ auth: services.auth, jwtSecret: config.jwtSecret }));
+  router.use(zamtelCallbackRoutes({ financing: services.financing }));
 }
 
 /** Routes behind the access token. */
 export function mountProtectedRoutes(router, { services }) {
-  if (!services) return router.use(['/me', '/invoices', '/buyer', '/admin'], noDatabase);
+  if (!services) return router.use(['/me', '/invoices', '/buyer', '/admin', '/financing', '/wallets'], noDatabase);
   router.use(authProtectedRoutes({ auth: services.auth }));
   router.use(invoiceRoutes({ invoices: services.invoices, buyer: services.buyer }));
   router.use(zraAdminRoutes({ zraAdmin: services.zraAdmin }));
+  router.use(financingRoutes({ financing: services.financing }));
 }

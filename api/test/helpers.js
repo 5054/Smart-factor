@@ -40,5 +40,5 @@ export async function startApp(appOptions = {}) {
     return { status: res.status, headers: res.headers, body: text ? JSON.parse(text) : null };
   }
 
-  return { request, close: () => new Promise((resolve) => server.close(resolve)) };
+  return { base, request, close: () => new Promise((resolve) => server.close(resolve)) };
 }

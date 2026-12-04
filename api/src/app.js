@@ -20,7 +20,8 @@ export function createApp({ config, db = null, fetch = globalThis.fetch, mountPu
   const app = express();
   app.disable('x-powered-by');
   app.use(requestId);
-  app.use(express.json({ limit: '100kb' }));
+  // rawBody keeps the exact bytes, so signed callbacks (Zamtel) can be checked.
+  app.use(express.json({ limit: '100kb', verify: (req, _res, buf) => { req.rawBody = buf; } }));
 
   app.use(API_PREFIX, healthRoutes({ db, services: config.services, fetch }));
 

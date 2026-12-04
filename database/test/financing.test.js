@@ -119,9 +119,11 @@ before(async () => {
 
   id.operating = await wallet('supplier_operating', 'ZM-WAL-260970000001', id.supplierBiz);
   id.vat = await wallet('supplier_vat', 'ZM-VAT-260970000001', id.supplierBiz);
-  id.escrow = await wallet('zamtel_collection', 'ZM-ESCROW-001');
-  id.lenderFunding = await wallet('lender_funding', 'LENDER-FUNDING-001');
-  id.lenderRepayment = await wallet('lender_repayment', 'LENDER-REPAY-001');
+  // Platform accounts come from seeds/002_platform_wallets.sql.
+  const platform = async (kind) => (await one(`select id from wallets where business_id is null and kind = $1`, [kind])).id;
+  id.escrow = await platform('zamtel_collection');
+  id.lenderFunding = await platform('lender_funding');
+  id.lenderRepayment = await platform('lender_repayment');
 });
 
 after(async () => {
