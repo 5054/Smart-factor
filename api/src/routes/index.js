@@ -4,6 +4,11 @@ import { ApiError } from '../middleware/errors.js';
 import { createAudit } from '../lib/audit.js';
 import { createFlags } from '../lib/flags.js';
 import { createCreditNoteJob } from '../jobs/credit-notes.js';
+import { createLenderFollowUpJob } from '../jobs/lender-follow-up.js';
+import { createPayoutRetryJob } from '../jobs/payout-retry.js';
+import { createOverdueJob } from '../jobs/overdue.js';
+import { createAuditChainJob } from '../jobs/audit-chain.js';
+import { createJobRepository } from '../repositories/jobs.js';
 import { createCreditNoteRepository } from '../repositories/credit-notes.js';
 import { createAuthRepository } from '../repositories/auth.js';
 import { createBusinessRepository } from '../repositories/businesses.js';
@@ -20,6 +25,9 @@ import { createZraAdminService } from '../services/zra-admin.js';
 import { createFlagService } from '../services/flags.js';
 import { createFlagRepository } from '../repositories/flags.js';
 import { flagRoutes } from './flags.js';
+import { createOversightService } from '../services/oversight.js';
+import { createOversightRepository } from '../repositories/oversight.js';
+import { oversightRoutes } from './oversight.js';
 import { createNotifier } from '../lib/notify.js';
 import { createNotificationService } from '../services/notifications.js';
 import { createNotificationRepository } from '../repositories/notifications.js';
@@ -56,6 +64,7 @@ export function buildServices({ db, config, fetch = globalThis.fetch, overrides 
   const zraAdmin = createZraAdminService({ db, repo: createBusinessRepository({ db }), audit, vsdc });
   // Module 3: financing, wallets, buyer payment and settlement (Ephraim).
   const timeoutMs = config.serviceTimeoutMs;
+  const lender = overrides.lender ?? createLenderClient({ baseUrl: config.services.lender, timeoutMs, fetch });
   const zamtel = overrides.zamtel ?? createZamtelClient({ baseUrl: config.services.zamtel, timeoutMs, fetch });
   // The payout wallet (with its FR-I-008 hold), VAT payments and the supplier dashboard.
   const wallets = createWalletService({
@@ -64,18 +73,27 @@ export function buildServices({ db, config, fetch = globalThis.fetch, overrides 
   });
   const financing = createFinancingService({
     db, repo: createFinancingRepository({ db }), audit, flags: createFlags({ audit }), buyer, zraAdmin, vsdc,
-    lender: overrides.lender ?? createLenderClient({ baseUrl: config.services.lender, timeoutMs, fetch }),
-    zamtel, callbackSecret: config.zamtelCallbackSecret, onOtherPayout: wallets.onVatPayout,
+    lender, zamtel, callbackSecret: config.zamtelCallbackSecret, onOtherPayout: wallets.onVatPayout,
   });
   // Scheduled jobs share the same clients (docs/backend-design.md §5); server.js schedules them.
+  const jobRepo = createJobRepository({ db });
+  const j = config.jobs ?? {};
   const jobs = {
     creditNotes: createCreditNoteJob({ db, repo: createCreditNoteRepository({ db }), audit, flags: createFlags({ audit }), vsdc }),
+    lenderFollowUp: createLenderFollowUpJob({ db, repo: jobRepo, audit, financing, lender, timeoutMinutes: j.lenderTimeoutMinutes }),
+    payoutRetry: createPayoutRetryJob({
+      db, repo: jobRepo, audit, flags: createFlags({ audit }), financing, zamtel, maxAttempts: j.maxPayoutAttempts,
+    }),
+    overdue: createOverdueJob({ db, repo: jobRepo, audit, flags: createFlags({ audit }) }),
+    auditChain: createAuditChainJob({ db, repo: jobRepo, flags: createFlags({ audit }) }),
     vatReminder: createVatReminderJob({ db, notifier, reminderDay: config.jobs?.vatReminderDay }),
   };
   // Review flags for both admin dashboards (Kondwani). Raised through lib/flags.js.
   const flags = createFlagService({ db, repo: createFlagRepository({ db }), audit });
+  // The ZRA-Admin's oversight dashboard: totals and VAT per supplier (§3.5).
+  const oversight = createOversightService({ repo: createOversightRepository({ db }) });
   const notifications = createNotificationService({ repo: createNotificationRepository({ db }) });
-  return { auth, invoices, buyer, zraAdmin, financing, jobs, flags, wallets, notifications };
+  return { auth, invoices, buyer, zraAdmin, financing, jobs, flags, wallets, oversight, notifications };
 }
 
 const noDatabase = (_req, _res, next) => next(new ApiError(503, 'DATABASE_UNAVAILABLE', 'The database is not configured'));
@@ -89,12 +107,13 @@ export function mountPublicRoutes(router, { services, config }) {
 
 /** Routes behind the access token. */
 export function mountProtectedRoutes(router, { services }) {
-  if (!services) return router.use(['/me', '/invoices', '/buyer', '/admin', '/financing', '/wallets', '/flags', '/vat', '/supplier', '/notifications'], noDatabase);
+  if (!services) return router.use(['/me', '/invoices', '/buyer', '/admin', '/financing', '/wallets', '/flags', '/vat', '/supplier', '/oversight', '/notifications'], noDatabase);
   router.use(authProtectedRoutes({ auth: services.auth }));
   router.use(invoiceRoutes({ invoices: services.invoices, buyer: services.buyer }));
   router.use(zraAdminRoutes({ zraAdmin: services.zraAdmin }));
   router.use(financingRoutes({ financing: services.financing }));
   router.use(flagRoutes({ flags: services.flags }));
   router.use(walletRoutes({ wallets: services.wallets }));
+  router.use(oversightRoutes({ oversight: services.oversight }));
   router.use(notificationRoutes({ notifications: services.notifications }));
 }

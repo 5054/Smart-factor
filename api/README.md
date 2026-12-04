@@ -115,6 +115,18 @@ A change needs a `reason` and must change something (`409 NO_CHANGE`). Each one 
 - **Payout hold (FR-I-008).** Every change needs a fresh step-up code. If the supplier has an open financing due within `PAYOUT_HOLD_DAYS` (default 14), or one being paid out right now, the wallet becomes `held` and a `WALLET_CHANGED_BEFORE_SETTLEMENT` flag goes to the Zamtel-Admin. While held, nothing is sent to the wallet: the buyer can still pay, the lender is repaid, and the supplier's leg waits as `pending`. A held wallet stays held after further changes; the Zamtel-Admin's release (`POST /admin/payout-holds/{wallet_id}/release`, next PR) sends the waiting payouts with their original keys.
 - **VAT payments** are Zamtel payouts from the VAT wallet to the ZRA tax account `ZRA-VAT-001` (SIMULATION). Available = balance minus payments still pending, checked under a lock, so two payments can't spend the same VAT. The `payout.completed` callback writes the ledger debit and a `vat_paid` audit event; a repeat changes nothing. A failed payment is retried with the same `Idempotency-Key`.
 
+## ZRA-Admin: oversight
+
+| Method and path | Roles | Query | Success |
+| --- | --- | --- | --- |
+| `GET /oversight` | zra_admin | — | `200 { invoices, financing, vat, compliance, flags, audit }`: totals for the overview screen |
+| `GET /oversight/vat` | zra_admin | `?late=true\|false&as_of=YYYY-MM-DD` | `200 { as_of, due_day, totals, items }`: one item per supplier with a VAT wallet |
+
+Each VAT item is `{ business_id, tpin, name, tpin_status, compliance_status, vat_allocated, vat_paid, vat_pending, vat_balance, outstanding, oldest_unpaid, late, last_paid_at }`, late first, then the most outstanding.
+
+- **Late** follows the VAT return: VAT set aside in a month is due by the **18th of the next month**. Payments, completed or still on their way, cover the oldest VAT first. A supplier is late when VAT set aside before a passed 18th is still not covered; `oldest_unpaid` says which invoice and by when. `as_of` shows the list as of another day (demos, planning).
+- The VAT wallet is a set-aside, not the final VAT liability (BR-07): the VAT return decides what is owed. The list is for follow-up, not a tax assessment.
+
 ## Review flags
 
 Flags start a review; they are never proof of fraud. They are raised by the system through `lib/flags.js` (credit-note job, financing, reconciliation) and stored in `flags` (006).
@@ -161,9 +173,13 @@ Jobs live in `src/jobs/` and are scheduled by `server.js` (`JOBS_ENABLED=false` 
 | Job | When | What it does |
 | --- | --- | --- |
 | Credit-note check | Daily at `CREDIT_NOTE_CHECK_AT` (06:30, server time) | For every financed, overdue or frozen invoice, asks the VSDC for credit notes. For each new one: records `credit_note_detected`, freezes the invoice (`financed → frozen`), puts the open financing on hold, recalculates the exposure with `applyCreditNotes`, and raises a `CREDIT_NOTE_AFTER_ADVANCE` flag for the ZRA-Admin. A VSDC outage skips the invoice until the next run. |
+| Lender follow-up | Every `LENDER_FOLLOW_UP_MINUTES` (5) | A request with no answer yet (`pending_lender_decision`) is asked again with the same `request_id`; after `LENDER_TIMEOUT_MINUTES` (10) without an answer it becomes `failed`, never approved (flows.md flow 5), and the supplier can ask again. A `referred` request is polled (`GET /lender/advances/{id}`) and the lender's decision recorded once it is made. |
+| Payout retry | Every `PAYOUT_RETRY_MINUTES` (5) | A `failed` settlement leg goes back to `pending` (attempts + 1) and is sent to Zamtel again with its original idempotency key; the callback completes or fails it. An approved financing whose Day 1 payout failed is sent again (`financing.disburse`, same keys). After `MAX_PAYOUT_ATTEMPTS` (5) it stops and raises one `PAYOUT_FAILED` (or `DAY_ONE_PAYOUT_FAILED`) flag for the Zamtel-Admin. Legs into a held wallet are left for the Zamtel-Admin. |
+| Overdue check | Daily at `OVERDUE_CHECK_AT` (06:00) | A financing still `awaiting_buyer_payment` after its due date becomes `overdue` (and its invoice, if `financed`), with a `BUYER_PAYMENT_OVERDUE` flag for the Zamtel-Admin. A late payment still settles. |
+| Audit chain check | Daily at `AUDIT_CHAIN_CHECK_AT` (06:45) | Re-computes the hash chain (`audit_first_break()`). A break raises one `AUDIT_CHAIN_BROKEN` flag for the ZRA-Admin, pointing at the first broken event, not a new one each day. |
 | VAT reminder | Daily at `VAT_REMINDER_AT` (08:00); sends on `VAT_REMINDER_DAY` (the 15th) | Every supplier with VAT available in their VAT wallet (balance minus payments on their way) gets a `vat_reminder` notification to pay before the 18th. Once per supplier per month, however often it runs. `run({ asOf })` runs it as of another day. |
 
-Run one by hand (a demo, or after an outage): `npm run job:credit-notes` or `npm run job:vat-reminder`. It prints what it did.
+Run one by hand (a demo, or after an outage): `npm run job -- <name>` with `credit-notes`, `lender-follow-up`, `payout-retry`, `overdue`, `audit-chain` or `vat-reminder` (`npm run job:credit-notes` and `npm run job:vat-reminder` still work). It prints what it did.
 
 The job raises its flag through `flags.raise()` (`src/lib/flags.js`) into the `flags` table. A second credit note on an invoice whose flag is still open merges into that flag: its ID is added to `details.credit_notes`, `details.impact` is replaced with the latest figures, and a `flag_updated` audit event is written (`flag_raised` when a flag opens). Once the flag is resolved, the next credit note opens a new one. Only open flags are sent to the lender as `platform_checks.fraud_flags`.
 

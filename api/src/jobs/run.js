@@ -1,5 +1,5 @@
 // Runs one job once and exits, e.g. for a demo or after an outage:
-//   npm run job:credit-notes
+//   npm run job -- credit-notes   (or lender-follow-up, payout-retry, overdue, audit-chain)
 import { loadConfig } from '../config.js';
 import { createDb } from '../lib/db.js';
 import { buildServices } from '../routes/index.js';
@@ -13,9 +13,17 @@ if (!config.databaseUrl) {
 const db = createDb({ connectionString: config.databaseUrl });
 const { jobs } = buildServices({ db, config });
 
-const job = { 'credit-notes': jobs.creditNotes, 'vat-reminder': jobs.vatReminder }[name];
+const JOBS = {
+  'credit-notes': jobs.creditNotes,
+  'lender-follow-up': jobs.lenderFollowUp,
+  'payout-retry': jobs.payoutRetry,
+  overdue: jobs.overdue,
+  'audit-chain': jobs.auditChain,
+  'vat-reminder': jobs.vatReminder,
+};
+const job = JOBS[name];
 if (!job) {
-  console.error(`Unknown job "${name}". Known: credit-notes, vat-reminder`);
+  console.error(`Unknown job "${name}". Known: ${Object.keys(JOBS).join(', ')}`);
   await db.close();
   process.exit(1);
 }
