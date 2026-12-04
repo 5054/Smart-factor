@@ -55,10 +55,42 @@ class BuyerInvoice {
     required this.vatAmount,
     required this.grossAmount,
     this.decision = BuyerDecision.pending,
-    this.decidedBy,
     this.decidedAt,
     this.note,
   });
+
+  /// An invoice from `GET /invoices` or `GET /invoices/{mark_id}` (api/README.md, slices 2 and 3).
+  factory BuyerInvoice.fromApi(Map<String, dynamic> j) {
+    final supplier = j['supplier'] as Map<String, dynamic>? ?? const {};
+    final buyer = j['buyer'] as Map<String, dynamic>? ?? const {};
+    final decision = j['buyer_decision'] as Map<String, dynamic>? ?? const {};
+    final commitment = j['commitment'] as Map<String, dynamic>? ?? const {};
+    final committed = commitment['status'] == 'committed';
+    final decidedAt = committed ? commitment['committed_at'] : decision['decided_at'];
+    return BuyerInvoice(
+      markId: j['mark_id'] as String,
+      invoiceNumber: j['invoice_number'] as String? ?? j['mark_id'] as String,
+      supplierTpin: supplier['tpin'] as String? ?? '',
+      supplierName: supplier['name'] as String? ?? '',
+      buyerTpin: buyer['tpin'] as String? ?? '',
+      buyerName: buyer['name'] as String? ?? '',
+      issueDate: j['issue_date'] as String,
+      dueDate: (committed ? commitment['due_date'] : null) as String? ?? j['due_date'] as String,
+      netAmount: j['net_amount'] as String,
+      vatAmount: j['vat_amount'] as String,
+      grossAmount: j['gross_amount'] as String,
+      decision: committed ? BuyerDecision.committed : _decisionFromApi(decision['decision'] as String?),
+      decidedAt: decidedAt is String ? DateTime.parse(decidedAt).toLocal() : null,
+      note: decision['reason'] as String?,
+    );
+  }
+
+  static BuyerDecision _decisionFromApi(String? value) => switch (value) {
+        'confirmed' => BuyerDecision.deliveryConfirmed,
+        'disputed' => BuyerDecision.disputed,
+        'clarification_requested' => BuyerDecision.questioned,
+        _ => BuyerDecision.pending,
+      };
 
   final String markId;
   final String invoiceNumber;
@@ -74,9 +106,6 @@ class BuyerInvoice {
 
   final BuyerDecision decision;
 
-  /// Who made the last decision (recorded for the audit log).
-  final String? decidedBy;
-
   /// When the last decision was made.
   final DateTime? decidedAt;
 
@@ -85,7 +114,6 @@ class BuyerInvoice {
 
   BuyerInvoice withDecision(
     BuyerDecision decision, {
-    required String decidedBy,
     required DateTime decidedAt,
     String? note,
   }) {
@@ -102,7 +130,6 @@ class BuyerInvoice {
       vatAmount: vatAmount,
       grossAmount: grossAmount,
       decision: decision,
-      decidedBy: decidedBy,
       decidedAt: decidedAt,
       note: note ?? this.note,
     );
