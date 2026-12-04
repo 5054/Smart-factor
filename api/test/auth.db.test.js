@@ -311,6 +311,20 @@ describe('sign-up and sign-in (PostgreSQL)', { skip: url ? false : 'set TEST_DAT
       assert.equal(res.body.error.code, 'ACCOUNT_SUSPENDED');
     });
 
+    test('a suspension takes effect at once: the access token already issued stops working', async () => {
+      const out = await signUp({ email: 'cutoff@auth.test', phone: '0966000008', tpin: '1000000003', pin: '7315' });
+      const me = () => api.request('GET', '/api/v1/me', { token: out.access_token });
+      assert.equal((await me()).status, 200);
+
+      await sql.query("UPDATE users SET status = 'suspended' WHERE email = 'cutoff@auth.test'");
+      const refused = await me();   // same token, still within its 15 minutes
+      assert.equal(refused.status, 403);
+      assert.equal(refused.body.error.code, 'ACCOUNT_SUSPENDED');
+
+      await sql.query("UPDATE users SET status = 'active' WHERE email = 'cutoff@auth.test'");
+      assert.equal((await me()).status, 200);   // reactivated: the token works again until it expires
+    });
+
     test('refresh swaps the pair; replaying an old refresh token ends every session', async () => {
       const login = await post('/auth/login', { identifier: 'chanda@auth.test', pin: '2580' });
       const first = await post('/auth/refresh', { refresh_token: login.body.refresh_token });

@@ -31,3 +31,20 @@ Then run the app from `mobile/` on the `frontend` branch: `flutter run` (or with
 - Zamtel's callbacks go to the API inside the container; both use `ZAMTEL_CALLBACK_SECRET` from `.env`.
 - PostgreSQL uses port 5433 so it doesn't clash with `database/docker-compose.yml` (5432).
 - After pulling backend changes, use `--build` so the image picks them up.
+
+## Demo: credit note after financing
+
+The mock VSDC's seeded credit note (`ZRA-MK-000126`) exists from the start, so that invoice can't be financed first. To show the whole story live:
+
+1. In the app, take **ZRA-MK-000123** to Day 1: the supplier adds it, the buyer confirms and commits, the supplier accepts the offer. The financing shows **Awaiting buyer payment**.
+2. The supplier "issues a credit note in ZRA" (the mock's demo endpoint):
+
+   ```bash
+   curl -X POST http://localhost:4001/vsdc/demo/credit-notes -H 'Content-Type: application/json' \
+     -d '{ "original_mark_id": "ZRA-MK-000123", "net_amount": "10000.00", "vat_amount": "1600.00" }'
+   ```
+
+3. The ZRA-Admin runs the credit-note check now instead of waiting for 06:30: `POST /api/v1/admin/zra/credit-note-check` (or `docker compose exec backend node api/src/jobs/run.js credit-notes`). The invoice is **frozen**, the financing **on hold**, the exposure recalculated (K104,400 left; K8,000 over-advanced; K1,600 of VAT no longer needed) and a `CREDIT_NOTE_AFTER_ADVANCE` flag raised for the ZRA-Admin.
+4. The ZRA-Admin reviews it (`/admin/zra/credit-note-reviews`, #54): **continue** as invoiced, or **adjust** so the buyer pays the reduced amount. Either way the invoice unfreezes and settles.
+
+Restarting the backend forgets demo credit notes (they live in the mock's memory).
