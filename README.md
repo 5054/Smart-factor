@@ -36,13 +36,13 @@ Three long-lived branches. Full details in [docs/BRANCHES.md](docs/BRANCHES.md).
 ## How work reaches `main`
 
 ```
-frontend/<task>  →  pull request  →  frontend  ┐
+frontend-<task>  →  pull request  →  frontend  ┐
                                                ├→  pull request  →  main
-backend/<task>   →  pull request  →  backend   ┘   (leader only,
+backend-<task>   →  pull request  →  backend   ┘   (leader only,
                                                     Rhoda has tested)
 ```
 
-1. Branch from `frontend` or `backend`, named `frontend/<task>` or `backend/<task>` (e.g. `frontend/buyer-confirm`, `backend/mock-zamtel`).
+1. Branch from `frontend` or `backend`, named `frontend-<task>` or `backend-<task>` (e.g. `frontend-buyer-confirm`, `backend-mock-zamtel`).
 2. Keep it small: one screen, one endpoint or one rule.
 3. Open a pull request into `frontend` or `backend`. Any teammate can approve it (not your own).
 4. Rhoda tests `frontend` and `backend` together before a release.
