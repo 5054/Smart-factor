@@ -1,4 +1,4 @@
-# Render Blueprint: deploys the Smart-Factor backend (API + SIMULATION mocks)
+﻿# Render Blueprint: deploys the Smart-Factor backend (API + SIMULATION mocks)
 # with a managed PostgreSQL. Render > New > Blueprint > pick this repo and the
 # `backend` branch. Uses docker/backend.Dockerfile, the same image as
 # `docker compose up` in docker/.
@@ -11,6 +11,7 @@
 databases:
   - name: smart-factor-db
     plan: free
+    region: frankfurt
     databaseName: smartfactor
     user: smartfactor
     postgresMajorVersion: "16"
@@ -20,6 +21,7 @@ services:
     name: smart-factor-backend
     runtime: docker
     plan: free
+    region: frankfurt
     branch: backend
     dockerfilePath: ./docker/backend.Dockerfile
     dockerContext: .
