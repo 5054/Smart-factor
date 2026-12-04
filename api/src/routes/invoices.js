@@ -30,7 +30,17 @@ const listQuery = z.object({
   cursor: z.string().max(200).optional(),
 });
 
-export function invoiceRoutes({ invoices }) {
+// The decision is checked by the service, so an unknown value is 400 INVALID_DECISION (backend-design §2.1).
+const decisionBody = z.object({
+  decision: z.string().max(40),
+  reason: z.string().max(1000).optional(),
+  delivery_confirmed: z.boolean().optional(),
+});
+
+const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use YYYY-MM-DD')
+  .refine((v) => !Number.isNaN(Date.parse(`${v}T00:00:00Z`)) && new Date(`${v}T00:00:00Z`).toISOString().startsWith(v), 'Not a real date');
+
+export function invoiceRoutes({ invoices, buyer }) {
   const router = Router();
   const everyone = requireRole('supplier', 'buyer', 'zamtel_admin', 'zra_admin');
 
@@ -42,6 +52,19 @@ export function invoiceRoutes({ invoices }) {
 
   router.get('/invoices/:mark_id', everyone, validate({ params: z.object({ mark_id: markId }) }),
     async (req, res) => res.json(await invoices.get(req.user, req.valid.params.mark_id)));
+
+  // Slice 3: the buyer acts.
+  const onInvoice = z.object({ mark_id: markId });
+
+  router.post('/invoices/:mark_id/decision', requireRole('buyer'), validate({ params: onInvoice, body: decisionBody }),
+    async (req, res) => res.json(await buyer.decide(req.user, req.valid.params.mark_id, req.valid.body, req.id)));
+
+  router.post('/invoices/:mark_id/commitment', requireRole('buyer'),
+    validate({ params: onInvoice, body: z.object({ due_date: isoDate.optional() }) }),
+    async (req, res) => res.json(await buyer.commit(req.user, req.valid.params.mark_id, req.valid.body, req.id)));
+
+  router.get('/buyer/payments-due', requireRole('buyer'),
+    async (req, res) => res.json(await buyer.paymentsDue(req.user)));
 
   return router;
 }

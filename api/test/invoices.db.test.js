@@ -1,72 +1,25 @@
 // Slice 2 end to end: a supplier adds invoices, checked against the mock VSDC,
 // stored in PostgreSQL, and seen by the right people. Runs only when
-// TEST_DATABASE_URL is set (see api/README.md, "Database tests"). The history
-// tables are append-only, so this builds its own throwaway database from the
-// migrations and drops it afterwards.
+// TEST_DATABASE_URL is set (see api/README.md, "Database tests"). Setup is in
+// invoice-world.js: its own throwaway database, dropped afterwards.
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { createServer } from 'node:http';
-import { createApp as createVsdcMock } from '../../mock-services/vsdc/src/app.js';
-import { createDb } from '../src/lib/db.js';
-import { buildServices, mountProtectedRoutes, mountPublicRoutes } from '../src/routes/index.js';
-import { startApp, testConfig, tokenFor } from './helpers.js';
+import { startInvoiceWorld } from './invoice-world.js';
 
 const url = process.env.TEST_DATABASE_URL;
 
 describe('invoices (PostgreSQL + mock VSDC)', { skip: url ? false : 'set TEST_DATABASE_URL to run' }, () => {
-  let fresh, db, vsdc, api, deadApi;
-  const as = {};
-
-  async function user(role, email, tpin, phone) {
-    const { rows: [u] } = await fresh.client.query(
-      `INSERT INTO users (role, email, phone, business_id, email_verified_at, phone_verified_at, pin_hash, status)
-       VALUES ($1, $2, $3, (SELECT id FROM businesses WHERE tpin = $4), now(), now(), 'x', 'active')
-       RETURNING id, business_id`, [role, email, phone, tpin]);
-    return tokenFor(role, { sub: u.id, bid: u.business_id });
-  }
-
-  const count = async (sql, params) => (await fresh.client.query(sql, params)).rows[0].n;
+  let world, as, api, deadApi, submit, count;
 
   before(async () => {
-    process.env.DATABASE_URL = url;
-    const { freshDatabase } = await import('../../database/support/fresh-db.js');
-    fresh = await freshDatabase();
-    const freshUrl = new URL(url);
-    freshUrl.pathname = `/${(await fresh.client.query('SELECT current_database() AS d')).rows[0].d}`;
-
-    as.kafue = await user('supplier', 'kafue@inv.test', '1000000001', '+260970000001');
-    as.ndola = await user('supplier', 'ndola@inv.test', '1000000003', '+260970000003');
-    as.lusaka = await user('buyer', 'lusaka@inv.test', '1000000002', '+260970000002');
-    as.kitwe = await user('buyer', 'kitwe@inv.test', '1000000004', '+260970000004');
-    const { rows: [zra] } = await fresh.client.query("SELECT id FROM users WHERE role = 'zra_admin' LIMIT 1");
-    as.zra = tokenFor('zra_admin', { sub: zra.id, bid: null });
-
-    vsdc = createServer(createVsdcMock());
-    await new Promise((resolve) => vsdc.listen(0, resolve));
-    db = createDb({ connectionString: freshUrl.toString() });
-
-    const start = (vsdcUrl) => {
-      const config = testConfig({ databaseUrl: 'set', services: { vsdc: vsdcUrl, lender: null, zamtel: null }, serviceTimeoutMs: 2000 });
-      const services = buildServices({ db, config });
-      return startApp({
-        config, db,
-        mountPublic: (router) => mountPublicRoutes(router, { services, config }),
-        mount: (router) => mountProtectedRoutes(router, { services }),
-      });
-    };
-    api = await start(`http://127.0.0.1:${vsdc.address().port}`);
-    deadApi = await start('http://127.0.0.1:9');   // nothing listens there: VSDC is down
+    world = await startInvoiceWorld(url);
+    ({ as, api, deadApi, submit, count } = world);
   });
 
   after(async () => {
-    await api?.close();
-    await deadApi?.close();
-    await db?.close();
-    await new Promise((resolve) => (vsdc ? vsdc.close(resolve) : resolve()));
-    await fresh?.drop();
+    await world?.close();
   });
 
-  const submit = (token, body, client = api) => client.request('POST', '/api/v1/invoices', { token, body });
   const RIGHT_123 = { mark_id: 'ZRA-MK-000123', buyer_tpin: '1000000002', gross_amount: '116000.00' };
 
   describe('POST /invoices', () => {
@@ -88,11 +41,11 @@ describe('invoices (PostgreSQL + mock VSDC)', { skip: url ? false : 'set TEST_DA
       assert.equal(inv.financing, null);
       assert.deepEqual(inv.timeline.map((t) => t.status), ['submitted', 'verified']);
 
-      const events = (await fresh.client.query(
+      const events = (await world.sql(
         "SELECT event_type, request_id FROM audit_events WHERE mark_id = 'ZRA-MK-000123' ORDER BY event_id")).rows;
       assert.deepEqual(events.map((e) => e.event_type), ['invoice_submitted', 'invoice_verified']);
       assert.ok(events.every((e) => e.request_id === res.headers.get('x-request-id')));
-      assert.deepEqual((await fresh.client.query('SELECT * FROM audit_first_break()')).rows, []);
+      assert.deepEqual((await world.sql('SELECT * FROM audit_first_break()')).rows, []);
     });
 
     test('the same Mark ID again is a duplicate, for the same or another supplier', async () => {
@@ -143,7 +96,7 @@ describe('invoices (PostgreSQL + mock VSDC)', { skip: url ? false : 'set TEST_DA
       const none = await submit(as.kafue, { mark_id: 'ZRA-MK-999999', buyer_tpin: '1000000002', gross_amount: '100.00' });
       assert.equal(none.status, 404);
       assert.equal(none.body.error.code, 'INVOICE_NOT_FOUND');
-      const rows = (await fresh.client.query(
+      const rows = (await world.sql(
         "SELECT mark_id, status, rejection_code FROM invoices WHERE mark_id IN ('ZRA-MK-000129', 'ZRA-MK-999999') ORDER BY mark_id")).rows;
       assert.deepEqual(rows, [
         { mark_id: 'ZRA-MK-000129', status: 'verification_failed', rejection_code: 'SIGNATURE_INVALID' },

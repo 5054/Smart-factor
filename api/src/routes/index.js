@@ -5,6 +5,7 @@ import { createAudit } from '../lib/audit.js';
 import { createAuthRepository } from '../repositories/auth.js';
 import { createInvoiceRepository } from '../repositories/invoices.js';
 import { createAuthService } from '../services/auth.js';
+import { createBuyerService } from '../services/buyer.js';
 import { createInvoiceService } from '../services/invoices.js';
 import { authProtectedRoutes, authPublicRoutes } from './auth.js';
 import { invoiceRoutes } from './invoices.js';
@@ -22,8 +23,12 @@ export function buildServices({ db, config, fetch = globalThis.fetch, overrides 
     repo: createAuthRepository({ db }), vsdc, mailer, sms,
     jwtSecret: config.jwtSecret, devCodes: config.devCodes ?? false, settings: overrides.authSettings,
   });
-  const invoices = createInvoiceService({ db, repo: createInvoiceRepository({ db }), audit: createAudit(), vsdc });
-  return { auth, invoices };
+  const invoiceRepo = createInvoiceRepository({ db });
+  const audit = createAudit();
+  const invoices = createInvoiceService({ db, repo: invoiceRepo, audit, vsdc });
+  // buyer.canFinance(markId) is Module 2's eligibility check for Module 3's quote.
+  const buyer = createBuyerService({ db, repo: invoiceRepo, audit, invoices });
+  return { auth, invoices, buyer };
 }
 
 const noDatabase = (_req, _res, next) => next(new ApiError(503, 'DATABASE_UNAVAILABLE', 'The database is not configured'));
@@ -36,7 +41,7 @@ export function mountPublicRoutes(router, { services, config }) {
 
 /** Routes behind the access token. */
 export function mountProtectedRoutes(router, { services }) {
-  if (!services) return router.use(['/me', '/invoices'], noDatabase);
+  if (!services) return router.use(['/me', '/invoices', '/buyer'], noDatabase);
   router.use(authProtectedRoutes({ auth: services.auth }));
-  router.use(invoiceRoutes({ invoices: services.invoices }));
+  router.use(invoiceRoutes({ invoices: services.invoices, buyer: services.buyer }));
 }

@@ -28,6 +28,10 @@ const NEXT = Object.freeze({
 
 const NEEDS_REASON = new Set([DECISIONS.DISPUTED, DECISIONS.CLARIFICATION_REQUESTED]);
 
+// The same rules for callers with their own store (the API keeps decisions in PostgreSQL).
+export const canFollow = (current, decision) => (NEXT[current] ?? []).includes(decision);
+export const needsReason = (decision) => NEEDS_REASON.has(decision);
+
 // Event names for the audit log (module 4) and notifications. Only buyer_confirmed is in docs/api-contract.md;
 // the others are proposals until the event list is agreed.
 export const EVENTS = Object.freeze({
