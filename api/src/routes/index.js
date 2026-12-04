@@ -2,6 +2,9 @@ import { createVsdcClient } from '../../../buyer-verification/src/vsdc-client.js
 import { createMailer, createSms } from '../lib/messaging.js';
 import { ApiError } from '../middleware/errors.js';
 import { createAudit } from '../lib/audit.js';
+import { createFlags } from '../lib/flags.js';
+import { createCreditNoteJob } from '../jobs/credit-notes.js';
+import { createCreditNoteRepository } from '../repositories/credit-notes.js';
 import { createAuthRepository } from '../repositories/auth.js';
 import { createBusinessRepository } from '../repositories/businesses.js';
 import { createInvoiceRepository } from '../repositories/invoices.js';
@@ -33,7 +36,11 @@ export function buildServices({ db, config, fetch = globalThis.fetch, overrides 
   const buyer = createBuyerService({ db, repo: invoiceRepo, audit, invoices });
   // zraAdmin.assertCanRequestFinancing(businessId) is the TD-06 compliance check for Module 3.
   const zraAdmin = createZraAdminService({ db, repo: createBusinessRepository({ db }), audit, vsdc });
-  return { auth, invoices, buyer, zraAdmin };
+  // Scheduled jobs share the same clients (docs/backend-design.md §5); server.js schedules them.
+  const jobs = {
+    creditNotes: createCreditNoteJob({ db, repo: createCreditNoteRepository({ db }), audit, flags: createFlags({ audit }), vsdc }),
+  };
+  return { auth, invoices, buyer, zraAdmin, jobs };
 }
 
 const noDatabase = (_req, _res, next) => next(new ApiError(503, 'DATABASE_UNAVAILABLE', 'The database is not configured'));

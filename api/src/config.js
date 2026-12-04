@@ -31,6 +31,11 @@ export function loadConfig(env = process.env) {
       atApiKey: env.AT_API_KEY || null,
     }),
     devCodes,
+    // Scheduled jobs (docs/backend-design.md §5). Times are server local time.
+    jobs: Object.freeze({
+      enabled: env.JOBS_ENABLED !== 'false',
+      creditNotesAt: env.CREDIT_NOTE_CHECK_AT || '06:30',
+    }),
   });
 }
 
