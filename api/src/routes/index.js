@@ -40,6 +40,9 @@ import { creditNoteReviewRoutes } from './credit-note-reviews.js';
 import { createWalletService } from '../services/wallets.js';
 import { createWalletRepository } from '../repositories/wallets.js';
 import { walletRoutes } from './wallets.js';
+import { createZamtelAdminService } from '../services/zamtel-admin.js';
+import { createZamtelAdminRepository } from '../repositories/zamtel-admin.js';
+import { zamtelAdminRoutes } from './admin-zamtel.js';
 import { createAuditLogService } from '../services/audit-log.js';
 import { createAuditLogRepository } from '../repositories/audit-log.js';
 import { auditRoutes } from './audit.js';
@@ -96,6 +99,8 @@ export function buildServices({ db, config, fetch = globalThis.fetch, overrides 
   };
   // Review flags for both admin dashboards (Kondwani). Raised through lib/flags.js.
   const flags = createFlagService({ db, repo: createFlagRepository({ db }), audit });
+  // The Zamtel-Admin: lending queue, escrow, settlement retries and accounts (§3.4).
+  const zamtelAdmin = createZamtelAdminService({ db, repo: createZamtelAdminRepository({ db }), audit, financing, zamtel, vsdc });
   // The audit log and its chain check for both admin dashboards (§3.5).
   const auditLog = createAuditLogService({ repo: createAuditLogRepository({ db }) });
   // The ZRA-Admin's oversight dashboard: totals and VAT per supplier (§3.5).
@@ -108,7 +113,7 @@ export function buildServices({ db, config, fetch = globalThis.fetch, overrides 
   const creditNoteReviews = createCreditNoteReviewService({
     db, repo: createCreditNoteReviewRepository({ db }), audit, financing, financingRepo,
   });
-  return { auth, invoices, buyer, zraAdmin, financing, jobs, flags, wallets, oversight, insights, creditNoteReviews, payoutHolds, auditLog };
+  return { auth, invoices, buyer, zraAdmin, financing, jobs, flags, wallets, oversight, insights, creditNoteReviews, payoutHolds, auditLog, zamtelAdmin };
 }
 
 const noDatabase = (_req, _res, next) => next(new ApiError(503, 'DATABASE_UNAVAILABLE', 'The database is not configured'));
@@ -132,6 +137,7 @@ export function mountProtectedRoutes(router, { services }) {
   router.use(walletRoutes({ wallets: services.wallets }));
   router.use(oversightRoutes({ oversight: services.oversight }));
   router.use(insightRoutes({ insights: services.insights }));
+  router.use(zamtelAdminRoutes({ zamtelAdmin: services.zamtelAdmin }));
   router.use(auditRoutes({ auditLog: services.auditLog }));
   router.use(payoutHoldRoutes({ payoutHolds: services.payoutHolds }));
   router.use(creditNoteReviewRoutes({ creditNoteReviews: services.creditNoteReviews }));

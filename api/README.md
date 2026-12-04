@@ -143,6 +143,23 @@ Simple, transparent rules over the caller's own records; no model.
 
 Every figure says whether it is an `estimate` (FR-K-008), and every hint lists what it is based on (FR-K-007). Nothing here is a credit decision or a tax determination (FR-K-009): the indicative advance is not an offer, and the VAT wallet is a set-aside, not the final liability.
 
+## Zamtel-Admin: lending, escrow and accounts
+
+| Method and path | Roles | Body / query | Success |
+| --- | --- | --- | --- |
+| `GET /admin/zamtel/dashboard` | zamtel_admin | — | `200 { advances_outstanding, interest_due, financings_outstanding, escrow_balance, lending, act_on, recent }` |
+| `GET /admin/lending-queue` | zamtel_admin, zra_admin | `?tab=pending\|referred\|approved\|declined\|active\|settled&state=&limit=&cursor=` | `200 { items, next_cursor }` |
+| `GET /admin/escrow/collections` | zamtel_admin, zra_admin | `?limit=&cursor=` | `200 { items, next_cursor }`: buyer payments into escrow with their legs |
+| `GET /admin/settlements/{financing_id}` | zamtel_admin, zra_admin | — | `200`: the financing view plus `collections` with each leg's `leg_id` |
+| `POST /admin/settlement-legs/{id}/retry` | zamtel_admin | — | `202` · `409 LEG_NOT_FAILED / PAYOUT_HELD` · `503 ZAMTEL_UNAVAILABLE` |
+| `GET /admin/users` | zamtel_admin, zra_admin | `?role=&status=&email=&limit=&cursor=` | `200 { items, next_cursor }` |
+| `POST /admin/users` | zamtel_admin | `{ email, tpin }` | `201` a pending buyer · `409 EMAIL_IN_USE / ROLE_MISMATCH` · `404 TAXPAYER_NOT_FOUND` |
+| `PATCH /admin/users/{id}` | zamtel_admin | `{ status: suspended\|active, reason }` | `200` · `409 NO_CHANGE / NOT_SUSPENDED` |
+
+- The **lending queue is read-only**: the licensed lender decides (TD-04), and it is never named; its decision and reason are shown.
+- A **retry** sends Zamtel the leg's original idempotency key, so money never moves twice, and the callback completes the leg as usual. That fixes a passing failure (Zamtel down, escrow short). A payout to a wallet that has *changed* needs the hold release (`/admin/payout-holds`, #53), because Zamtel refuses one key for a different destination.
+- **Accounts**: the Zamtel-Admin creates buyer accounts from a ZRA buyer TPIN (the buyer then signs up with that email: email code, phone code, PIN) and suspends or reactivates supplier and buyer accounts with a reason. Suspending revokes every session at once; an access token already issued lasts until it expires (15 minutes). Admin accounts can't be changed here. Every change is audited (`account_created`, `account_suspended`, `account_reactivated`).
+
 ## Payout holds (Zamtel-Admin)
 
 | Method and path | Roles | Body | Success |
