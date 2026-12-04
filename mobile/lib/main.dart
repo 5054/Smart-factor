@@ -21,6 +21,9 @@ import 'features/financing/data/mock_financing_service.dart';
 import 'features/home/role_home.dart';
 
 void main() {
+  // Flutter must be started before anything uses a plugin: restore() below reads
+  // secure storage. Without this the app hangs on its loading screen on a real device.
+  WidgetsFlutterBinding.ensureInitialized();
   final client = ApiClient(baseUrl: AppConfig.apiBaseUrl, timeout: AppConfig.apiTimeout);
   final AuthApi api = AppConfig.useMockAuth ? MockAuthApi() : HttpAuthApi(client);
   final TokenStore store = AppConfig.useMockAuth ? MemoryTokenStore() : SecureTokenStore();
@@ -30,7 +33,10 @@ void main() {
   final mockBuyers = <String, MockBuyerService>{};
   BuyerService buyerServiceFor(Profile profile) => AppConfig.useMockAuth
       ? mockBuyers.putIfAbsent(profile.business?.tpin ?? '', () => MockBuyerService(buyerTpin: profile.business?.tpin ?? ''))
-      : HttpBuyerService(client, accessToken: auth.accessToken);
+      : HttpBuyerService(client,
+          accessToken: auth.accessToken,
+          // The buyer's Zamtel Money wallet (SIMULATION), like the supplier's: ZM-WAL- + phone digits.
+          payerWallet: 'ZM-WAL-${(profile.user.phone ?? '').replaceAll(RegExp(r'\D'), '')}');
 
   // Module 3: one simulated financing service per supplier in mock mode, so an accepted offer lasts.
   final mockFinancing = <String, MockFinancingService>{};

@@ -1,8 +1,9 @@
 import 'package:flutter/material.dart';
 
+import '../../../core/widgets/app_banner.dart';
+import '../../../core/widgets/simulation.dart';
 import '../data/buyer_invoice.dart';
 import '../data/buyer_service.dart';
-import 'simulation_badge.dart';
 
 /// Buyer reviews one invoice and chooses: confirm delivery (then commit to
 /// pay), dispute, or ask a question. See docs/flows.md, "3. Buyer confirms".
@@ -24,6 +25,9 @@ class _InvoiceReviewScreenState extends State<InvoiceReviewScreen> {
   late BuyerInvoice _invoice = widget.invoice;
   String? _error;
   bool _busy = false;
+
+  /// Set once Zamtel has accepted the payment (Module 3).
+  BuyerPayment? _payment;
 
   Future<void> _run(Future<BuyerInvoice> Function() action) async {
     setState(() {
@@ -71,6 +75,37 @@ class _InvoiceReviewScreenState extends State<InvoiceReviewScreen> {
     );
     if (yes != true) return;
     await _run(() => widget.service.commitToPay(_invoice.markId));
+  }
+
+  /// Pay into the Zamtel escrow (Module 3, SIMULATION). The amount is what the API says is owed.
+  Future<void> _pay() async {
+    final yes = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Pay this invoice'),
+        content: Text(
+          'Pay ${formatKwacha(_invoice.grossAmount)} for ${_invoice.invoiceNumber} from your Zamtel Money wallet '
+          'into the Zamtel escrow? It is released to ${_invoice.supplierName} and its financing partner.',
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Not now')),
+          FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Pay')),
+        ],
+      ),
+    );
+    if (yes != true || !mounted) return;
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      final payment = await widget.service.pay(_invoice.markId);
+      if (mounted) setState(() => _payment = payment);
+    } on BuyerException catch (e) {
+      if (mounted) setState(() => _error = e.message);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
   }
 
   Future<void> _dispute() async {
@@ -182,9 +217,37 @@ class _InvoiceReviewScreenState extends State<InvoiceReviewScreen> {
               onPressed: _busy ? null : _commitToPay,
               child: Text('Commit to pay ${formatKwacha(inv.grossAmount)}'),
             ),
+          ..._paySection(inv),
         ],
       ),
     );
+  }
+
+  /// Module 3: paying the invoice once it's financed.
+  List<Widget> _paySection(BuyerInvoice inv) {
+    final payment = _payment;
+    if (payment != null) {
+      return [
+        AppBanner.text(
+          'Payment sent: ${formatKwacha(payment.amount)}${payment.reference == null ? '' : ' · ref ${payment.reference}'}. '
+          'Zamtel confirms it in a few seconds.',
+          kind: BannerKind.ok,
+        ),
+      ];
+    }
+    if (inv.paid) return [AppBanner.text('Paid. Thank you.', kind: BannerKind.ok)];
+    if (!inv.payable) return const [];
+    return [
+      if (inv.status == 'overdue')
+        AppBanner.text('The due date (${formatDate(inv.dueDate)}) has passed. Please pay as soon as you can.', kind: BannerKind.warn),
+      const SizedBox(height: 8),
+      FilledButton(
+        onPressed: _busy ? null : _pay,
+        child: Text('Pay ${formatKwacha(inv.grossAmount)}'),
+      ),
+      const SizedBox(height: 8),
+      const SimulationNote('Payments go through the Zamtel Money test service. No real money moves.'),
+    ];
   }
 
   Widget _row(String label, String value, {bool bold = false}) {

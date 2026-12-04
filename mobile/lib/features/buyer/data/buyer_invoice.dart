@@ -57,6 +57,7 @@ class BuyerInvoice {
     this.decision = BuyerDecision.pending,
     this.decidedAt,
     this.note,
+    this.status = 'verified',
   });
 
   /// An invoice from `GET /invoices` or `GET /invoices/{mark_id}` (api/README.md, slices 2 and 3).
@@ -82,6 +83,7 @@ class BuyerInvoice {
       decision: committed ? BuyerDecision.committed : _decisionFromApi(decision['decision'] as String?),
       decidedAt: decidedAt is String ? DateTime.parse(decidedAt).toLocal() : null,
       note: decision['reason'] as String?,
+      status: j['status'] as String? ?? 'verified',
     );
   }
 
@@ -112,6 +114,33 @@ class BuyerInvoice {
   /// Dispute reason or question text.
   final String? note;
 
+  /// The invoice status from the API (verified, buyer_confirmed, financed, overdue, frozen, settled, ...).
+  final String status;
+
+  /// Financed: the buyer pays into the Zamtel escrow on the due date (Module 3).
+  /// Still payable when overdue, or frozen for review (the money waits in escrow).
+  bool get payable => status == 'financed' || status == 'overdue' || status == 'frozen';
+
+  bool get paid => status == 'settled';
+
+  BuyerInvoice withStatus(String status) => BuyerInvoice(
+        markId: markId,
+        invoiceNumber: invoiceNumber,
+        supplierTpin: supplierTpin,
+        supplierName: supplierName,
+        buyerTpin: buyerTpin,
+        buyerName: buyerName,
+        issueDate: issueDate,
+        dueDate: dueDate,
+        netAmount: netAmount,
+        vatAmount: vatAmount,
+        grossAmount: grossAmount,
+        decision: decision,
+        decidedAt: decidedAt,
+        note: note,
+        status: status,
+      );
+
   BuyerInvoice withDecision(
     BuyerDecision decision, {
     required DateTime decidedAt,
@@ -132,6 +161,7 @@ class BuyerInvoice {
       decision: decision,
       decidedAt: decidedAt,
       note: note ?? this.note,
+      status: status,
     );
   }
 }

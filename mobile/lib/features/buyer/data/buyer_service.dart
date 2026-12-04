@@ -23,6 +23,30 @@ abstract class BuyerService {
 
   /// Buyer sends the supplier a question.
   Future<BuyerInvoice> askQuestion(String markId, {required String question});
+
+  /// Buyer pays what is still owed into the Zamtel escrow (Module 3, SIMULATION).
+  /// Only for a financed invoice. Asking twice for the same invoice never pays twice.
+  Future<BuyerPayment> pay(String markId);
+}
+
+/// A payment Zamtel has accepted. It completes a few seconds later, when Zamtel confirms it.
+class BuyerPayment {
+  const BuyerPayment({required this.status, required this.amount, this.reference});
+
+  factory BuyerPayment.fromApi(Map<String, dynamic> j) => BuyerPayment(
+        status: j['status'] as String? ?? 'pending',
+        amount: j['amount'] as String,
+        reference: j['reference'] as String?,
+      );
+
+  /// `pending` until Zamtel confirms it.
+  final String status;
+
+  /// What was owed and is being paid, from the API.
+  final String amount;
+
+  /// Zamtel's reference for the payment.
+  final String? reference;
 }
 
 /// A refusal or failure, with a message that is safe to show to the user.
