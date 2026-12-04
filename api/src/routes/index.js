@@ -28,6 +28,9 @@ import { flagRoutes } from './flags.js';
 import { createOversightService } from '../services/oversight.js';
 import { createOversightRepository } from '../repositories/oversight.js';
 import { oversightRoutes } from './oversight.js';
+import { createCreditNoteReviewService } from '../services/credit-note-reviews.js';
+import { createCreditNoteReviewRepository } from '../repositories/credit-note-reviews.js';
+import { creditNoteReviewRoutes } from './credit-note-reviews.js';
 import { createWalletService } from '../services/wallets.js';
 import { createWalletRepository } from '../repositories/wallets.js';
 import { walletRoutes } from './wallets.js';
@@ -65,8 +68,9 @@ export function buildServices({ db, config, fetch = globalThis.fetch, overrides 
     db, repo: createWalletRepository({ db }), audit, flags: createFlags({ audit }), auth, zamtel,
     payoutHoldDays: config.payoutHoldDays,
   });
+  const financingRepo = createFinancingRepository({ db });
   const financing = createFinancingService({
-    db, repo: createFinancingRepository({ db }), audit, flags: createFlags({ audit }), buyer, zraAdmin, vsdc,
+    db, repo: financingRepo, audit, flags: createFlags({ audit }), buyer, zraAdmin, vsdc,
     lender, zamtel, callbackSecret: config.zamtelCallbackSecret, onOtherPayout: wallets.onVatPayout,
   });
   // Scheduled jobs share the same clients (docs/backend-design.md §5); server.js schedules them.
@@ -85,7 +89,11 @@ export function buildServices({ db, config, fetch = globalThis.fetch, overrides 
   const flags = createFlagService({ db, repo: createFlagRepository({ db }), audit });
   // The ZRA-Admin's oversight dashboard: totals and VAT per supplier (§3.5).
   const oversight = createOversightService({ repo: createOversightRepository({ db }) });
-  return { auth, invoices, buyer, zraAdmin, financing, jobs, flags, wallets, oversight };
+  // The ZRA-Admin's decision after a credit note on a financed invoice: unfreeze and settle (flows.md).
+  const creditNoteReviews = createCreditNoteReviewService({
+    db, repo: createCreditNoteReviewRepository({ db }), audit, financing, financingRepo,
+  });
+  return { auth, invoices, buyer, zraAdmin, financing, jobs, flags, wallets, oversight, creditNoteReviews };
 }
 
 const noDatabase = (_req, _res, next) => next(new ApiError(503, 'DATABASE_UNAVAILABLE', 'The database is not configured'));
@@ -107,4 +115,5 @@ export function mountProtectedRoutes(router, { services }) {
   router.use(flagRoutes({ flags: services.flags }));
   router.use(walletRoutes({ wallets: services.wallets }));
   router.use(oversightRoutes({ oversight: services.oversight }));
+  router.use(creditNoteReviewRoutes({ creditNoteReviews: services.creditNoteReviews }));
 }
