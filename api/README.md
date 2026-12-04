@@ -102,6 +102,23 @@ A change needs a `reason` and must change something (`409 NO_CHANGE`). Each one 
 
 **For Module 3 (TD-06):** `services.zraAdmin.assertCanRequestFinancing(supplierBusinessId)` throws `422 SUPPLIER_NOT_COMPLIANT` for a non-compliant supplier and `422 TPIN_REJECTED` for a supplier whose TPIN is `rejected`. Call it from the quote and the financing request; the database refuses a request from a non-compliant supplier as well (003). A rejected TPIN blocks new financing only (George's decision): the business can still add invoices and act as a buyer.
 
+## Zamtel-Admin: lending, escrow and accounts
+
+| Method and path | Roles | Body / query | Success |
+| --- | --- | --- | --- |
+| `GET /admin/zamtel/dashboard` | zamtel_admin | — | `200 { advances_outstanding, interest_due, financings_outstanding, escrow_balance, lending, act_on, recent }` |
+| `GET /admin/lending-queue` | zamtel_admin, zra_admin | `?tab=pending\|referred\|approved\|declined\|active\|settled&state=&limit=&cursor=` | `200 { items, next_cursor }` |
+| `GET /admin/escrow/collections` | zamtel_admin, zra_admin | `?limit=&cursor=` | `200 { items, next_cursor }`: buyer payments into escrow with their legs |
+| `GET /admin/settlements/{financing_id}` | zamtel_admin, zra_admin | — | `200`: the financing view plus `collections` with each leg's `leg_id` |
+| `POST /admin/settlement-legs/{id}/retry` | zamtel_admin | — | `202` · `409 LEG_NOT_FAILED / PAYOUT_HELD` · `503 ZAMTEL_UNAVAILABLE` |
+| `GET /admin/users` | zamtel_admin, zra_admin | `?role=&status=&email=&limit=&cursor=` | `200 { items, next_cursor }` |
+| `POST /admin/users` | zamtel_admin | `{ email, tpin }` | `201` a pending buyer · `409 EMAIL_IN_USE / ROLE_MISMATCH` · `404 TAXPAYER_NOT_FOUND` |
+| `PATCH /admin/users/{id}` | zamtel_admin | `{ status: suspended\|active, reason }` | `200` · `409 NO_CHANGE / NOT_SUSPENDED` |
+
+- The **lending queue is read-only**: the licensed lender decides (TD-04), and it is never named; its decision and reason are shown.
+- A **retry** sends Zamtel the leg's original idempotency key, so money never moves twice, and the callback completes the leg as usual. That fixes a passing failure (Zamtel down, escrow short). A payout to a wallet that has *changed* needs the hold release (next PR), because Zamtel refuses one key for a different destination.
+- **Accounts**: the Zamtel-Admin creates buyer accounts from a ZRA buyer TPIN (the buyer then signs up with that email: email code, phone code, PIN) and suspends or reactivates supplier and buyer accounts with a reason. Suspending revokes every session at once; an access token already issued lasts until it expires (15 minutes). Admin accounts can't be changed here. Every change is audited (`account_created`, `account_suspended`, `account_reactivated`).
+
 ## Review flags
 
 Flags start a review; they are never proof of fraud. They are raised by the system through `lib/flags.js` (credit-note job, financing, reconciliation) and stored in `flags` (006).

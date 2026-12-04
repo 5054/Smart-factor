@@ -20,6 +20,9 @@ import { createZraAdminService } from '../services/zra-admin.js';
 import { createFlagService } from '../services/flags.js';
 import { createFlagRepository } from '../repositories/flags.js';
 import { flagRoutes } from './flags.js';
+import { createZamtelAdminService } from '../services/zamtel-admin.js';
+import { createZamtelAdminRepository } from '../repositories/zamtel-admin.js';
+import { zamtelAdminRoutes } from './admin-zamtel.js';
 import { zraAdminRoutes } from './admin-zra.js';
 import { authProtectedRoutes, authPublicRoutes } from './auth.js';
 import { invoiceRoutes } from './invoices.js';
@@ -46,10 +49,11 @@ export function buildServices({ db, config, fetch = globalThis.fetch, overrides 
   const zraAdmin = createZraAdminService({ db, repo: createBusinessRepository({ db }), audit, vsdc });
   // Module 3: financing, wallets, buyer payment and settlement (Ephraim).
   const timeoutMs = config.serviceTimeoutMs;
+  const zamtel = overrides.zamtel ?? createZamtelClient({ baseUrl: config.services.zamtel, timeoutMs, fetch });
   const financing = createFinancingService({
     db, repo: createFinancingRepository({ db }), audit, flags: createFlags({ audit }), buyer, zraAdmin, vsdc,
     lender: overrides.lender ?? createLenderClient({ baseUrl: config.services.lender, timeoutMs, fetch }),
-    zamtel: overrides.zamtel ?? createZamtelClient({ baseUrl: config.services.zamtel, timeoutMs, fetch }),
+    zamtel,
     callbackSecret: config.zamtelCallbackSecret,
   });
   // Scheduled jobs share the same clients (docs/backend-design.md §5); server.js schedules them.
@@ -58,7 +62,9 @@ export function buildServices({ db, config, fetch = globalThis.fetch, overrides 
   };
   // Review flags for both admin dashboards (Kondwani). Raised through lib/flags.js.
   const flags = createFlagService({ db, repo: createFlagRepository({ db }), audit });
-  return { auth, invoices, buyer, zraAdmin, financing, jobs, flags };
+  // The Zamtel-Admin: lending queue, escrow, settlement retries and accounts (§3.4).
+  const zamtelAdmin = createZamtelAdminService({ db, repo: createZamtelAdminRepository({ db }), audit, financing, zamtel, vsdc });
+  return { auth, invoices, buyer, zraAdmin, financing, jobs, flags, zamtelAdmin };
 }
 
 const noDatabase = (_req, _res, next) => next(new ApiError(503, 'DATABASE_UNAVAILABLE', 'The database is not configured'));
@@ -78,4 +84,5 @@ export function mountProtectedRoutes(router, { services }) {
   router.use(zraAdminRoutes({ zraAdmin: services.zraAdmin }));
   router.use(financingRoutes({ financing: services.financing }));
   router.use(flagRoutes({ flags: services.flags }));
+  router.use(zamtelAdminRoutes({ zamtelAdmin: services.zamtelAdmin }));
 }
