@@ -112,7 +112,8 @@ describe('ZRA-Admin businesses (PostgreSQL + mock VSDC)', { skip: url ? false : 
   });
 
   test('only the ZRA-Admin can see or change businesses', async () => {
-    assert.equal((await api.request('GET', BASE, { token: tokenFor('zamtel_admin') })).status, 403);
+    const { rows: [zamtel] } = await world.sql("SELECT id FROM users WHERE role = 'zamtel_admin' LIMIT 1");
+    assert.equal((await api.request('GET', BASE, { token: tokenFor('zamtel_admin', { sub: zamtel.id, bid: null }) })).status, 403);
     assert.equal((await api.request('GET', BASE, { token: as.kafue })).status, 403);
     assert.equal((await patch(id['1000000001'], { compliance_status: 'non_compliant', reason: 'Self-service' }, as.kafue)).status, 403);
   });

@@ -27,7 +27,7 @@ For a database, start Ephraim's PostgreSQL first (`cd database && npm run db:up 
 | Piece | File | What it does |
 | --- | --- | --- |
 | Request ID | `src/middleware/request-id.js` | `X-Request-Id` on every response, for logs and audit events |
-| Auth | `src/middleware/auth.js` | `authenticate` verifies the session token (HS256) and sets `req.user = { id, businessId, role }`. Tokens are issued by the auth routes (Ephraim) |
+| Auth | `src/middleware/auth.js` | `authenticate` verifies the session token (HS256) and sets `req.user = { id, businessId, role }`. Tokens are issued by the auth routes (Ephraim). With a database it also looks the account up on every request: a suspended account gets `403 ACCOUNT_SUSPENDED` at once, even with an access token issued before the suspension, and a token for an account that no longer exists gets `401` (FR-A-007) |
 | Roles | `src/middleware/auth.js` | `requireRole('buyer')`, `requireRole('zamtel_admin', 'zra_admin')`; anything else gets `403 FORBIDDEN` |
 | Validation | `src/middleware/validate.js` | `validate({ body, query, params })` with zod schemas; handlers read the checked values from `req.valid` |
 | Errors | `src/middleware/errors.js` | `throw new ApiError(status, code, message, details?)`; every error leaves in the contract format |
