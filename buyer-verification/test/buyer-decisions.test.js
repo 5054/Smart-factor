@@ -5,7 +5,7 @@ import { createApp } from '../../mock-services/vsdc/src/app.js';
 import { createVsdcClient } from '../src/vsdc-client.js';
 import { checkFromVsdc, createVerificationRecord } from '../src/verification-record.js';
 import { createVerificationStore } from '../src/verification-store.js';
-import { COMMITMENT, DECISIONS, EVENTS, createBuyerDecisions } from '../src/buyer-decisions.js';
+import { COMMITMENT, DECISIONS, EVENTS, canFollow, createBuyerDecisions, needsReason } from '../src/buyer-decisions.js';
 
 let server;
 let vsdc;
@@ -200,4 +200,16 @@ test('a failing event listener does not undo the decision', () => {
   const noisy = createBuyerDecisions({ verifications, onEvent: () => { throw new Error('audit log down'); } });
   assert.equal(noisy.decide({ markId: MARK, account: BUYER, decision: DECISIONS.CONFIRMED, deliveryConfirmed: true }).ok, true);
   assert.equal(noisy.status(MARK).decision, DECISIONS.CONFIRMED);
+});
+
+test('canFollow and needsReason expose the same rules for other stores', () => {
+  assert.equal(canFollow(DECISIONS.PENDING, DECISIONS.CONFIRMED), true);
+  assert.equal(canFollow(DECISIONS.CLARIFICATION_REQUESTED, DECISIONS.DISPUTED), true);
+  assert.equal(canFollow(DECISIONS.CONFIRMED, DECISIONS.DISPUTED), true);
+  assert.equal(canFollow(DECISIONS.CONFIRMED, DECISIONS.CLARIFICATION_REQUESTED), false);
+  assert.equal(canFollow(DECISIONS.DISPUTED, DECISIONS.CONFIRMED), false);
+  assert.equal(canFollow('nonsense', DECISIONS.CONFIRMED), false);
+  assert.equal(needsReason(DECISIONS.DISPUTED), true);
+  assert.equal(needsReason(DECISIONS.CLARIFICATION_REQUESTED), true);
+  assert.equal(needsReason(DECISIONS.CONFIRMED), false);
 });
