@@ -180,6 +180,15 @@ A flag is `{ id, rule_code, status, assigned_role, mark_id, invoice_id, financin
 - Only the role a flag is assigned to records its outcome (`403` otherwise). An open flag is resolved once (`409 FLAG_ALREADY_RESOLVED` after that), and each resolution writes a `flag_resolved` audit event.
 - Resolving records the review. It doesn't unfreeze an invoice, release a hold or move money: those go through their own steps.
 
+## Audit log
+
+| Method and path | Roles | Query | Success |
+| --- | --- | --- | --- |
+| `GET /audit` | zamtel_admin, zra_admin | `?mark_id=&event_type=&actor=&from=&to=&limit=&cursor=` (dates `YYYY-MM-DD`, inclusive; `limit` up to 200, default 50) | `200 { items, next_cursor }` |
+| `GET /audit/verify` | zamtel_admin, zra_admin | — | `200 { valid: true, checked }` or `{ valid: false, checked, first_break: { event_id, problem } }` |
+
+An event is `{ event_id, event_type, mark_id, actor, payload, request_id, created_at, prev_hash, hash }`, newest first. Read-only: events are written by `lib/audit.js` in each feature's own transaction, and the database chains them (004). `verify` re-computes the whole chain with `audit_first_break()`; `checked` is how many events came before the first break (all of them when valid).
+
 ## Scheduled jobs
 
 Jobs live in `src/jobs/` and are scheduled by `server.js` (`JOBS_ENABLED=false` turns that off). Each is safe to run twice.
