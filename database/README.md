@@ -43,6 +43,7 @@ The tests need the Docker database running; they never touch your development da
 | `004_audit.sql` | `status_transitions`, `audit_events` (hash-chained) + `audit_first_break()` |
 | `006_flags.sql` | `flags`: review flags for the two admin roles |
 | `007_vat_payments.sql` | `vat_payments`: VAT paid from the supplier's VAT wallet |
+| `009_credit_note_adjustments.sql` | `credit_note_adjustments`: the ZRA-Admin's agreed reduced amount after a credit note |
 
 **002** follows `financing-design.md` section 4, split to match Kelvin's records in `buyer-verification/`, so its in-memory store moves to PostgreSQL one-to-one:
 
@@ -78,6 +79,8 @@ The tests need the Docker database running; they never touch your development da
 - only from the business's own `supplier_vat` wallet; one payment per `(business_id, idempotency_key)`;
 - `pending → completed | failed`, `failed → pending` (a retry); a completed payment needs Zamtel's reference and is final; amount, wallet and key never change; never deleted.
 - The money is the ledger line: one `wallet_transactions` debit (`vat_payment`) when it completes.
+
+**009** records the ZRA-Admin's decision to reduce what the buyer pays after a credit note on a financed invoice (`POST /admin/zra/credit-note-reviews/{mark_id}` with `adjust`). One row per financing, append-only; net + VAT = gross, at least one credit note, and strictly below the invoice total. The API settles against it instead of the invoice total.
 
 Still to come: row-level security.
 

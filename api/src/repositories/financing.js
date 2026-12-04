@@ -15,12 +15,16 @@ const FINANCING_COLUMNS = `
   i.mark_id, i.status AS invoice_status, i.buyer_tpin,
   i.net_ngwee::text AS net_ngwee, i.vat_ngwee::text AS vat_ngwee, i.total_ngwee::text AS total_ngwee,
   s.tpin AS supplier_tpin, s.name AS supplier_name,
+  -- What the buyer must pay: the invoice, or the ZRA-Admin's adjustment after a credit note (009).
+  coalesce(a.net_ngwee, i.net_ngwee)::text AS payable_net_ngwee, coalesce(a.vat_ngwee, i.vat_ngwee)::text AS payable_vat_ngwee,
+  coalesce(a.gross_ngwee, i.total_ngwee)::text AS payable_ngwee, (a.financing_id IS NOT NULL) AS adjusted,
   (SELECT coalesce(sum(amount_ngwee), 0) FROM collections c WHERE c.financing_id = f.id)::text AS collected_ngwee`;
 
 const FROM = `
   FROM financing_requests f
   JOIN invoices i ON i.id = f.invoice_id
-  JOIN businesses s ON s.id = f.supplier_business_id`;
+  JOIN businesses s ON s.id = f.supplier_business_id
+  LEFT JOIN credit_note_adjustments a ON a.financing_id = f.id`;
 
 const LIVE = `f.state NOT IN ('declined', 'failed')`;
 
@@ -187,6 +191,10 @@ export function createFinancingRepository({ db }) {
            JOIN collections c ON c.id = l.collection_id
            JOIN wallets w ON w.id = l.destination_wallet_id
           WHERE c.financing_id = $1 ORDER BY l.created_at, l.leg`, [financingId]),
+
+    /** The most recent buyer payment for a financing (new legs after a hold go on it). */
+    latestCollection: (runner, financingId) =>
+      one(runner, 'SELECT id, provider_ref FROM collections WHERE financing_id = $1 ORDER BY received_at DESC, created_at DESC LIMIT 1', [financingId]),
 
     collectionsOf: (runner, financingId) =>
       all(runner,

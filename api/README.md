@@ -127,6 +127,20 @@ Each VAT item is `{ business_id, tpin, name, tpin_status, compliance_status, vat
 - **Late** follows the VAT return: VAT set aside in a month is due by the **18th of the next month**. Payments, completed or still on their way, cover the oldest VAT first. A supplier is late when VAT set aside before a passed 18th is still not covered; `oldest_unpaid` says which invoice and by when. `as_of` shows the list as of another day (demos, planning).
 - The VAT wallet is a set-aside, not the final VAT liability (BR-07): the VAT return decides what is owed. The list is for follow-up, not a tax assessment.
 
+## ZRA-Admin: credit-note review
+
+| Method and path | Roles | Body | Success |
+| --- | --- | --- | --- |
+| `GET /admin/zra/credit-note-reviews` | zra_admin | — | `200 { items }`: frozen invoices with their financing, the credit notes recorded, the rules engine's recalculation (`impact`), money already paid into escrow, and the two options |
+| `POST /admin/zra/credit-note-reviews/{mark_id}` | zra_admin | `{ outcome: continue \| adjust, reason }` | `200 { outcome, payable, payouts_sent, financing }` · `409 NOT_FROZEN / PAID_MORE_THAN_ADJUSTED` |
+
+The daily credit-note check freezes a financed invoice and puts its financing on hold (docs/flows.md "Credit note after financing"). The ZRA-Admin then decides, and either way the invoice is unfrozen (`invoice_unfrozen`), the financing returns to the state it was held from (`financing_resumed`), the `CREDIT_NOTE_AFTER_ADVANCE` flag is resolved with the reason, and `credit_note_review_decided` records the decision:
+
+- **`continue`**: the credit note doesn't change what the buyer pays (e.g. it was issued in error or settled outside Smart-Factor). Settlement goes on as invoiced.
+- **`adjust`**: the buyer now pays the reduced amount from `applyCreditNotes` (K58,000 in the K69,600 example). It is stored in `credit_note_adjustments` (009) and settlement uses it: what the buyer is asked to pay, when the invoice counts as fully paid, and the split (the financing partner is still repaid first). Refused if the buyer has already paid more than that.
+
+If the buyer paid while the invoice was frozen, that money waited in escrow (`collection_held`); it settles as soon as the decision is made. Money already paid out is never reversed automatically. The financing view shows `payable` and `adjusted`.
+
 ## Review flags
 
 Flags start a review; they are never proof of fraud. They are raised by the system through `lib/flags.js` (credit-note job, financing, reconciliation) and stored in `flags` (006).

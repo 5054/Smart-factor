@@ -1,6 +1,6 @@
 import { normalizeMarkId } from '../../../buyer-verification/src/mark-id.js';
 import {
-  DEFAULT_TERMS, RulesError, applyLenderDecision, applyRate, checkEligibility, quoteAdvance, reconcile, settle,
+  DEFAULT_TERMS, RulesError, applyCreditNotes, applyLenderDecision, applyRate, checkEligibility, quoteAdvance, reconcile, settle,
   toKwacha, toNgwee,
 } from '../../../rules-engine/src/index.js';
 import { ESCROW_ACCOUNT, LENDER_FUNDING_ACCOUNT, validSignature } from '../clients/zamtel.js';
@@ -39,6 +39,14 @@ const walletNumber = (phone) => (phone ?? '').replace(/\D/g, '');
 /** A row with ngwee columns as the rules engine's invoice. */
 const invoiceOf = (row) => ({
   mark_id: row.mark_id, net_amount: kw(row.net_ngwee), vat_amount: kw(row.vat_ngwee), gross_amount: kw(row.total_ngwee),
+});
+
+/**
+ * What the buyer must pay, as the rules engine's invoice: the invoice itself, or the ZRA-Admin's
+ * adjustment after a credit note (009_credit_note_adjustments). Settlement always uses this.
+ */
+const payableOf = (row) => ({
+  mark_id: row.mark_id, net_amount: kw(row.payable_net_ngwee), vat_amount: kw(row.payable_vat_ngwee), gross_amount: kw(row.payable_ngwee),
 });
 
 /** A stored financing as the rules engine's quote. */
@@ -258,6 +266,10 @@ export function createFinancingService({ db, repo, audit, flags, buyer, zraAdmin
       // so a replayed full payment would otherwise be refused instead of acknowledged.
       // The financing row is locked, so two copies of one callback can't both get past here.
       if (await repo.collectionRecorded(client, event.provider_ref)) return { duplicate: true, legs: [] };
+      // After an adjustment the buyer owes less than the invoice total, which is all the database checks.
+      if (BigInt(f.collected_ngwee) + amount > BigInt(f.payable_ngwee)) {
+        throw new ApiError(409, 'OVERPAYMENT', 'This payment is more than the invoice still owes');
+      }
 
       let collectionId;
       try {
@@ -278,10 +290,8 @@ export function createFinancingService({ db, repo, audit, flags, buyer, zraAdmin
         purpose: 'collection', providerRef: event.provider_ref,
       });
 
-      const base = { entity: 'financing', id: f.id, actor: SYSTEM, markId: f.mark_id };
       if (['awaiting_buyer_payment', 'overdue'].includes(f.state)) {
-        await transition(client, audit, { ...base, to: 'payment_received', auditEvent: 'payment_received', reason: `${event.amount} received` });
-        await transition(client, audit, { ...base, to: 'settlement_processing', auditEvent: 'settlement_started' });
+        await startSettlement(client, f, `${event.amount} received`);
       } else if (!['payment_received', 'settlement_processing'].includes(f.state)) {
         // On hold or under review: the money stays in escrow until a person decides.
         await audit.write(client, {
@@ -290,33 +300,70 @@ export function createFinancingService({ db, repo, audit, flags, buyer, zraAdmin
         });
         return { duplicate: false, legs: [] };
       }
-
-      // Lender first, then supplier: the cumulative split minus what was already instructed.
-      const collected = BigInt(f.collected_ngwee) + amount;
-      const split = settle(invoiceOf(f), quoteOf(f), toKwacha(collected));
-      const already = await repo.legTotals(client, f.id);
-      const legs = [];
-      for (const [leg, field] of Object.entries(LEGS)) {
-        const owed = toNgwee(split[field]) - (already[leg] ?? 0n);
-        if (owed <= 0n) continue;
-        const wallet = leg === 'lender_repayment'
-          ? await repo.platformWallet(client, 'lender_repayment')
-          : await repo.supplierWallet(client, f.supplier_business_id, 'supplier_operating');
-        const key = `${event.provider_ref}:${leg}`;
-        await repo.insertLeg(client, { collectionId, leg, amountNgwee: owed.toString(), walletId: wallet.id, key });
-        legs.push({ key, leg, amount: toKwacha(owed), destination: wallet.provider_wallet_ref, held: wallet.status === 'held' });
-      }
+      const legs = await instructLegs(client, f, { id: collectionId, provider_ref: event.provider_ref }, BigInt(f.collected_ngwee) + amount);
       return { duplicate: false, legs };
     });
 
-    for (const leg of result.legs) {
+    await sendLegs(result.legs);
+    return { duplicate: result.duplicate };
+  }
+
+  async function startSettlement(client, f, reason) {
+    const base = { entity: 'financing', id: f.id, actor: SYSTEM, markId: f.mark_id };
+    await transition(client, audit, { ...base, to: 'payment_received', auditEvent: 'payment_received', reason });
+    await transition(client, audit, { ...base, to: 'settlement_processing', auditEvent: 'settlement_started' });
+  }
+
+  /**
+   * Lender first, then supplier: the split of everything collected so far, minus what was already
+   * instructed, as new legs on `collection`. Returns the legs to send once the transaction commits.
+   */
+  async function instructLegs(client, f, collection, collectedNgwee) {
+    const split = settle(payableOf(f), quoteOf(f), toKwacha(collectedNgwee));
+    const already = await repo.legTotals(client, f.id);
+    const legs = [];
+    for (const [leg, field] of Object.entries(LEGS)) {
+      const owed = toNgwee(split[field]) - (already[leg] ?? 0n);
+      if (owed <= 0n) continue;
+      const wallet = leg === 'lender_repayment'
+        ? await repo.platformWallet(client, 'lender_repayment')
+        : await repo.supplierWallet(client, f.supplier_business_id, 'supplier_operating');
+      const key = `${collection.provider_ref}:${leg}`;
+      await repo.insertLeg(client, { collectionId: collection.id, leg, amountNgwee: owed.toString(), walletId: wallet.id, key });
+      legs.push({ key, leg, amount: toKwacha(owed), destination: wallet.provider_wallet_ref, held: wallet.status === 'held' });
+    }
+    return legs;
+  }
+
+  async function sendLegs(legs) {
+    for (const leg of legs) {
       if (leg.held) continue;   // stays pending until the payout hold is released (FR-I-008)
       await zamtel.payout({
         idempotency_key: leg.key, source_account: ESCROW_ACCOUNT, destination_wallet: leg.destination,
         amount: leg.amount, purpose: leg.leg,
       });
     }
-    return { duplicate: result.duplicate };
+  }
+
+  /**
+   * Takes a financing off hold after a person's review, inside the caller's transaction: back to the
+   * state it was held from, and, if the buyer paid while it was held, settlement starts on that money.
+   * Returns the legs to send with sendLegs() once the transaction commits.
+   */
+  async function resumeFromHold(client, financingId, { actor, reason, requestId }) {
+    let f = await repo.financing(client, financingId, true);
+    if (f.state !== 'on_hold') throw new ApiError(409, 'NOT_ON_HOLD', `This financing is ${f.state}, not on hold`);
+    await transition(client, audit, {
+      entity: 'financing', id: f.id, to: f.held_from, actor, markId: f.mark_id, requestId, reason,
+      auditEvent: 'financing_resumed', fields: { held_from: null },   // 005 also clears it itself
+    });
+    f = await repo.financing(client, financingId, true);
+    const collected = BigInt(f.collected_ngwee);
+    if (collected === 0n) return [];
+    if (['awaiting_buyer_payment', 'overdue'].includes(f.state)) await startSettlement(client, f, `${toKwacha(collected)} received while on hold`);
+    else if (!['payment_received', 'settlement_processing'].includes(f.state)) return [];
+    const latest = await repo.latestCollection(client, f.id);
+    return instructLegs(client, f, latest, collected);
   }
 
   async function onLegPayout(event) {
@@ -352,7 +399,7 @@ export function createFinancingService({ db, repo, audit, flags, buyer, zraAdmin
 
       // Settled only when the buyer has paid in full and every leg is completed.
       const legs = await repo.legsOf(client, f.id);
-      const fullyPaid = BigInt(f.collected_ngwee) === BigInt(f.total_ngwee);
+      const fullyPaid = BigInt(f.collected_ngwee) === BigInt(f.payable_ngwee);
       if (fullyPaid && f.state === 'settlement_processing' && legs.every((l) => l.state === 'completed')) {
         await transition(client, audit, { entity: 'financing', id: f.id, to: 'settled', actor: SYSTEM, markId: f.mark_id, auditEvent: 'settled' });
         if (['financed', 'overdue'].includes(f.invoice_status)) {
@@ -368,7 +415,7 @@ export function createFinancingService({ db, repo, audit, flags, buyer, zraAdmin
   async function view(f) {
     const legs = await repo.legsOf(db, f.id);
     const collected = BigInt(f.collected_ngwee);
-    const total = BigInt(f.total_ngwee);
+    const total = BigInt(f.payable_ngwee);
     const sumOf = (kind) => legs.filter((l) => l.leg === kind).reduce((s, l) => s + BigInt(l.amount_ngwee), 0n);
     const settlement = collected > 0n
       ? {
@@ -382,6 +429,9 @@ export function createFinancingService({ db, repo, audit, flags, buyer, zraAdmin
       state: f.state,
       held_from: f.held_from,
       invoice_total: kw(f.total_ngwee),
+      // After a credit note review, the buyer may owe less than the invoice total.
+      payable: kw(f.payable_ngwee),
+      adjusted: f.adjusted,
       offer: {
         advance: kw(f.advance_ngwee), interest: kw(f.interest_ngwee), vat_set_aside: kw(f.vat_setaside_ngwee),
         operating: kw(f.operating_ngwee), repayment: kw(f.repayment_ngwee), due_date: f.due_date,
@@ -392,7 +442,7 @@ export function createFinancingService({ db, repo, audit, flags, buyer, zraAdmin
       collected: toKwacha(collected),
       outstanding: toKwacha(total - collected),
       payouts: legs.map((l) => ({ leg: l.leg, amount: kw(l.amount_ngwee), state: l.state, attempts: l.attempts })),
-      reconciliation: reconcile(invoiceOf(f), quoteOf(f), settlement),
+      reconciliation: reconcile(payableOf(f), quoteOf(f), settlement),
       simulated: true,
     };
   }
@@ -500,7 +550,7 @@ export function createFinancingService({ db, repo, audit, flags, buyer, zraAdmin
       const tpin = user.businessId && (await repo.businessTpin(user.businessId));
       if (tpin !== f.buyer_tpin) throw new ApiError(403, 'NOT_INVOICE_BUYER', 'Only the buyer named on this invoice can pay it');
       if (!PAYABLE.includes(f.state)) throw new ApiError(409, 'NOT_PAYABLE', `This invoice can't be paid now (${f.state})`);
-      const owed = BigInt(f.total_ngwee) - BigInt(f.collected_ngwee);
+      const owed = BigInt(f.payable_ngwee) - BigInt(f.collected_ngwee);
       if (owed <= 0n) throw new ApiError(409, 'ALREADY_PAID', 'This invoice is already paid in full');
 
       const res = await zamtel.collection({
@@ -543,5 +593,10 @@ export function createFinancingService({ db, repo, audit, flags, buyer, zraAdmin
     askLender,
     applyLenderAnswer,
     disburse,
+    // For the credit-note review (services/credit-note-review.js).
+    resumeFromHold,
+    sendLegs,
+    /** The rules engine's recalculation for a financing after credit notes: [{ credit_note_id, net_amount, vat_amount }]. */
+    creditNoteImpact: (f, notes) => applyCreditNotes(invoiceOf(f), quoteOf(f), notes.map((n) => ({ ...n, original_mark_id: f.mark_id }))),
   };
 }
