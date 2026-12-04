@@ -23,7 +23,7 @@ const updateBody = z.object({
   reason: z.string().trim().min(3, 'Give a reason; it is kept in the audit log').max(1000),
 }).refine((b) => b.tpin_status || b.compliance_status, { message: 'Set tpin_status, compliance_status or both', path: ['tpin_status'] });
 
-export function zraAdminRoutes({ zraAdmin }) {
+export function zraAdminRoutes({ zraAdmin, creditNoteCheck = null }) {
   const router = Router();
   const zraOnly = requireRole('zra_admin');
 
@@ -35,6 +35,12 @@ export function zraAdminRoutes({ zraAdmin }) {
 
   router.patch('/admin/zra/businesses/:id', zraOnly, validate({ params: byId, body: updateBody }),
     async (req, res) => res.json(await zraAdmin.update(req.user, req.valid.params.id, req.valid.body, req.id)));
+
+  // Runs the daily credit-note check now (the same job, safe to run twice): for a demo, or when the
+  // ZRA-Admin knows a credit note was just issued. Returns what it found.
+  if (creditNoteCheck) {
+    router.post('/admin/zra/credit-note-check', zraOnly, async (_req, res) => res.json(await creditNoteCheck.run()));
+  }
 
   return router;
 }

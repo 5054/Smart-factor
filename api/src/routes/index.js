@@ -101,7 +101,7 @@ export function mountProtectedRoutes(router, { services }) {
   if (!services) return router.use(['/me', '/invoices', '/buyer', '/admin', '/financing', '/wallets', '/flags', '/vat', '/supplier', '/oversight'], noDatabase);
   router.use(authProtectedRoutes({ auth: services.auth }));
   router.use(invoiceRoutes({ invoices: services.invoices, buyer: services.buyer }));
-  router.use(zraAdminRoutes({ zraAdmin: services.zraAdmin }));
+  router.use(zraAdminRoutes({ zraAdmin: services.zraAdmin, creditNoteCheck: services.jobs.creditNotes }));
   router.use(financingRoutes({ financing: services.financing }));
   router.use(flagRoutes({ flags: services.flags }));
   router.use(walletRoutes({ wallets: services.wallets }));
