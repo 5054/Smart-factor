@@ -102,6 +102,19 @@ A change needs a `reason` and must change something (`409 NO_CHANGE`). Each one 
 
 **For Module 3 (TD-06):** `services.zraAdmin.assertCanRequestFinancing(supplierBusinessId)` throws `422 SUPPLIER_NOT_COMPLIANT` for a non-compliant supplier and `422 TPIN_REJECTED` for a supplier whose TPIN is `rejected`. Call it from the quote and the financing request; the database refuses a request from a non-compliant supplier as well (003). A rejected TPIN blocks new financing only (George's decision): the business can still add invoices and act as a buyer.
 
+## Supplier wallets, VAT payments and dashboard
+
+| Method and path | Roles | Body / headers | Success |
+| --- | --- | --- | --- |
+| `GET /supplier/dashboard` | supplier | — | `200 { operating_balance, vat_balance, vat_pending, payout_hold, invoices: { verified, awaiting_buyer, financed, overdue, disputed, settled }, next_payment }` |
+| `POST /wallets/payout/code` | supplier | — | `202`: a step-up SMS code to the account's phone (SIMULATED; `dev_code` with `AUTH_DEV_CODES=true`) |
+| `PUT /wallets/payout` | supplier | `{ wallet_number, otp }` | `200 { wallet, status, payout_hold }` · `401 CODE_INVALID / CODE_EXPIRED` · `409 SAME_WALLET / WALLET_IN_USE` |
+| `POST /vat/payments` | supplier | `{ amount }` + `Idempotency-Key` | `202 { payment_id, amount, status: "pending", simulated }` · `422 INSUFFICIENT_VAT_BALANCE` · `409 IDEMPOTENCY_CONFLICT` · `503 ZAMTEL_UNAVAILABLE` |
+| `GET /vat/payments` | supplier | — | `200 { items }`, newest first |
+
+- **Payout hold (FR-I-008).** Every change needs a fresh step-up code. If the supplier has an open financing due within `PAYOUT_HOLD_DAYS` (default 14), or one being paid out right now, the wallet becomes `held` and a `WALLET_CHANGED_BEFORE_SETTLEMENT` flag goes to the Zamtel-Admin. While held, nothing is sent to the wallet: the buyer can still pay, the lender is repaid, and the supplier's leg waits as `pending`. A held wallet stays held after further changes; the Zamtel-Admin's release (`POST /admin/payout-holds/{wallet_id}/release`, next PR) sends the waiting payouts with their original keys.
+- **VAT payments** are Zamtel payouts from the VAT wallet to the ZRA tax account `ZRA-VAT-001` (SIMULATION). Available = balance minus payments still pending, checked under a lock, so two payments can't spend the same VAT. The `payout.completed` callback writes the ledger debit and a `vat_paid` audit event; a repeat changes nothing. A failed payment is retried with the same `Idempotency-Key`.
+
 ## Review flags
 
 Flags start a review; they are never proof of fraud. They are raised by the system through `lib/flags.js` (credit-note job, financing, reconciliation) and stored in `flags` (006).
