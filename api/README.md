@@ -102,6 +102,18 @@ A change needs a `reason` and must change something (`409 NO_CHANGE`). Each one 
 
 **For Module 3 (TD-06):** `services.zraAdmin.assertCanRequestFinancing(supplierBusinessId)` throws `422 SUPPLIER_NOT_COMPLIANT` for a non-compliant supplier. Call it from the quote and the financing request; the database refuses a request from a non-compliant supplier as well (003).
 
+## Scheduled jobs
+
+Jobs live in `src/jobs/` and are scheduled by `server.js` (`JOBS_ENABLED=false` turns that off). Each is safe to run twice.
+
+| Job | When | What it does |
+| --- | --- | --- |
+| Credit-note check | Daily at `CREDIT_NOTE_CHECK_AT` (06:30, server time) | For every financed, overdue or frozen invoice, asks the VSDC for credit notes. For each new one: records `credit_note_detected`, freezes the invoice (`financed → frozen`), puts the open financing on hold, recalculates the exposure with `applyCreditNotes`, and raises a `CREDIT_NOTE_AFTER_ADVANCE` flag for the ZRA-Admin. A VSDC outage skips the invoice until the next run. |
+
+Run one by hand (a demo, or after an outage): `npm run job:credit-notes`. It prints what it did.
+
+Flags are written as `flag_raised` audit events (`src/lib/flags.js`) until the `flags` table exists; then only `flags.raise()` changes.
+
 ## Database tests
 
 Tests named `*.db.test.js` need a migrated, seeded PostgreSQL and are skipped without one. They delete their own test rows (the invoice tests build and drop their own copy, since history tables are append-only), so use a throwaway database, never a shared one:
