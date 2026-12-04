@@ -12,16 +12,21 @@ export const API_PREFIX = '/api/v1';
  * @param config  from loadConfig()
  * @param db      from createDb(), or null when no DATABASE_URL is set
  * @param fetch   injectable for tests
- * @param mount   registers the protected routes: mount(router, { db, config }).
- *                Every route on that router already has a verified req.user.
+ * @param mountPublic  registers routes that need no access token (sign-up, login): mountPublic(router, { db, config }).
+ * @param mount        registers the protected routes: mount(router, { db, config }).
+ *                     Every route on that router already has a verified req.user.
  */
-export function createApp({ config, db = null, fetch = globalThis.fetch, mount = () => {} }) {
+export function createApp({ config, db = null, fetch = globalThis.fetch, mountPublic = () => {}, mount = () => {} }) {
   const app = express();
   app.disable('x-powered-by');
   app.use(requestId);
   app.use(express.json({ limit: '100kb' }));
 
   app.use(API_PREFIX, healthRoutes({ db, services: config.services, fetch }));
+
+  const publicRoutes = express.Router();
+  mountPublic(publicRoutes, { db, config });
+  app.use(API_PREFIX, publicRoutes);
 
   const protectedRoutes = express.Router();
   protectedRoutes.use(authenticate({ jwtSecret: config.jwtSecret }));

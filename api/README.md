@@ -34,6 +34,42 @@ For a database, start Ephraim's PostgreSQL first (`cd database && npm run db:up 
 | Database | `src/lib/db.js` | `db.query` and `db.withTransaction(async (client) => ...)` |
 | State changes | `src/lib/transitions.js` | `transition(client, audit, { entity, id, to, actor, auditEvent })`: locks the row, checks the move is allowed (financing-design §5), updates it, records it in `status_transitions` and writes the audit event |
 
+## Slice 1: sign-up and sign-in
+
+Base URL `http://localhost:4000/api/v1`. Errors use the contract format `{ "error": { "code", "message", "details"? } }`.
+
+| Step | Method and path | Token | Body | Success |
+| --- | --- | --- | --- | --- |
+| 1 | `POST /auth/email-code` | none | `{ email, role: "supplier" \| "buyer" }` | `202 { expires_in, delivery, next_step: "verify_email" }` |
+| 2 | `POST /auth/verify-email` | none | `{ email, code }` | `200 { signup_token, role, next_step }` |
+| 3 | `POST /auth/phone-code` | sign-up | `{ phone }` (`0977123456` or `+260…`) | `202 { phone, simulated: true, next_step: "verify_phone" }` |
+| 4 | `POST /auth/verify-phone` | sign-up | `{ phone, code }` | `200 { phone, next_step: "business" }` |
+| 5 | `POST /auth/business` | sign-up | `{ tpin }` | `200 { tpin, name, registered_as, compliant, role_matches, simulated }` ("… is this you?") |
+| 6 | `POST /auth/business/confirm` | sign-up | `{ tpin }` | `200 { business, next_step: "pin" }` |
+| 7 | `POST /auth/pin` | sign-up | `{ pin }` (4 digits, not 1234/0000…) | `201` session (below) |
+| | `POST /auth/login` | none | `{ identifier (email or phone), pin }` | `200` session |
+| | `POST /auth/refresh` | none | `{ refresh_token }` | `200` new session; the old refresh token stops working |
+| | `POST /auth/logout` | none | `{ refresh_token }` | `204` |
+| | `GET /me` | access | — | `200 { user, business }` |
+
+A **session** is `{ access_token, token_type: "Bearer", expires_in: 900, refresh_token, user, business }`. Send `Authorization: Bearer <access_token>` on protected routes, and `Authorization: Bearer <signup_token>` on sign-up steps 3–7.
+
+Seeded admins (`zamtel.admin@smart-factor.test`, `zra.admin@smart-factor.test`) use steps 1, 2 and 7 only. `next_step` tells the app which screen to show.
+
+**Codes in development:** without `SMTP_URL` and `AT_API_KEY`, codes are printed to the API console. With `AUTH_DEV_CODES=true` they are also returned as `dev_code`, so screens can be tested without email or SMS (refused when `NODE_ENV=production`).
+
+Main errors: `CODE_INVALID` (with `attempts_left`), `CODE_EXPIRED`, `TOO_MANY_ATTEMPTS` (429), `SIGNUP_STEP_OUT_OF_ORDER` (with `next_step`), `SIGNUP_EXPIRED`, `ACCOUNT_EXISTS`, `PHONE_IN_USE`, `ROLE_MISMATCH`, `TAXPAYER_NOT_FOUND`, `PIN_INVALID`, `ACCOUNT_LOCKED` (5 wrong PINs, 15 minutes), `ACCOUNT_SUSPENDED`, `VSDC_UNAVAILABLE`.
+
+## Database tests
+
+Tests named `*.db.test.js` need a migrated, seeded PostgreSQL and are skipped without one. They delete their own test rows, so use a throwaway database, never a shared one:
+
+```bash
+docker run -d --name sf-api-test-db -e POSTGRES_USER=sftest -e POSTGRES_PASSWORD=sftest-local-only -e POSTGRES_DB=sftest -p 55432:5432 postgres:16-alpine
+cd database && DATABASE_URL=postgres://sftest:sftest-local-only@localhost:55432/sftest node src/migrate.js && DATABASE_URL=postgres://sftest:sftest-local-only@localhost:55432/sftest node src/seed.js
+cd ../api && TEST_DATABASE_URL=postgres://sftest:sftest-local-only@localhost:55432/sftest npm test
+```
+
 ## Adding routes
 
 Protected routes are registered through `mount` in `createApp`; every route on that router already has a verified `req.user`:

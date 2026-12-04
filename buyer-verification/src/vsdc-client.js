@@ -71,6 +71,17 @@ export function createVsdcClient({ baseUrl, timeoutMs = 5000, fetch = globalThis
       return result;
     },
 
+    // Sign-up TPIN check: the registered name ("... is this you?"), role and compliance.
+    async getTaxpayer(tpin, options) {
+      const bad = checkId(tpin, 'TPIN');
+      if (bad) return bad;
+      const result = await call(`/vsdc/taxpayers/${encodeURIComponent(tpin)}`, options);
+      if (result.ok && (result.data?.tpin !== tpin || typeof result.data?.name !== 'string' || typeof result.data?.compliant !== 'boolean')) {
+        return failure(result.source, 'INVALID_RESPONSE', 'VSDC taxpayer response is missing the TPIN, name or compliant flag');
+      }
+      return result;
+    },
+
     async getTaxpayerCompliance(tpin, options) {
       const bad = checkId(tpin, 'TPIN');
       if (bad) return bad;
