@@ -1,6 +1,7 @@
 // A tiny in-process scheduler (docs/backend-design.md §5: "setInterval, or
-// node-cron if needed"). Runs a job once a day at a local time, never two runs
-// of the same job at once, and a failing run never stops the next one.
+// node-cron if needed"). Runs a job once a day at a local time, or every few
+// minutes; never two runs of the same job at once, and a failing run never
+// stops the next one.
 
 /** Milliseconds from `now` until the next HH:MM local time (today if still ahead, else tomorrow). */
 export function msUntil(at, now = new Date()) {
@@ -13,6 +14,20 @@ export function msUntil(at, now = new Date()) {
 }
 
 export function scheduleDaily({ name, at, run, now = () => new Date(), setTimer = setTimeout, clearTimer = clearTimeout, log = console.log }) {
+  msUntil(at, now());   // a bad time fails at start-up, not at the first run
+  const job = repeat({ name, run, delay: () => msUntil(at, now()), setTimer, clearTimer, log });
+  log(`[job:${name}] scheduled daily at ${at} (server time)`);
+  return job;
+}
+
+export function scheduleEvery({ name, everyMs, run, setTimer = setTimeout, clearTimer = clearTimeout, log = console.log }) {
+  if (!Number.isInteger(everyMs) || everyMs <= 0) throw new Error(`scheduleEvery: everyMs must be a positive integer, got ${everyMs}`);
+  const job = repeat({ name, run, delay: () => everyMs, setTimer, clearTimer, log });
+  log(`[job:${name}] scheduled every ${Math.round(everyMs / 60000)} min`);
+  return job;
+}
+
+function repeat({ name, run, delay, setTimer, clearTimer, log }) {
   let timer = null;
   let running = false;
   let stopped = false;
@@ -35,12 +50,11 @@ export function scheduleDaily({ name, at, run, now = () => new Date(), setTimer 
 
   function plan() {
     if (stopped) return;
-    timer = setTimer(fire, msUntil(at, now()));
+    timer = setTimer(fire, delay());
     timer?.unref?.();   // a scheduled job never keeps the process alive on its own
   }
 
   plan();
-  log(`[job:${name}] scheduled daily at ${at} (server time)`);
   return {
     stop() {
       stopped = true;

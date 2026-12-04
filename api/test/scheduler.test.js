@@ -1,6 +1,6 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { msUntil, scheduleDaily } from '../src/jobs/scheduler.js';
+import { msUntil, scheduleDaily, scheduleEvery } from '../src/jobs/scheduler.js';
 
 const at = (hh, mm) => new Date(2026, 11, 4, hh, mm, 0, 0);   // local time
 const MIN = 60_000;
@@ -68,5 +68,42 @@ describe('scheduleDaily', () => {
     const job = scheduleDaily({ name: 't', at: '06:30', run: async () => {}, now: () => at(6, 0), ...clock, log: quiet });
     job.stop();
     assert.equal(clock.timers[0].cleared, true);
+  });
+});
+
+describe('scheduleEvery', () => {
+  function fakeTimers() {
+    const timers = [];
+    return {
+      timers,
+      setTimer: (fn, ms) => { const t = { fn, ms }; timers.push(t); return t; },
+      clearTimer: (t) => { t.cleared = true; },
+    };
+  }
+  const quiet = () => {};
+
+  test('runs every interval, and keeps going after a failure', async () => {
+    const clock = fakeTimers();
+    const lines = [];
+    let runs = 0;
+    scheduleEvery({
+      name: 'e', everyMs: 5 * MIN, ...clock, log: (l) => lines.push(l),
+      run: async () => { runs += 1; if (runs === 1) throw new Error('lender down'); },
+    });
+    assert.equal(clock.timers[0].ms, 5 * MIN);
+    await clock.timers[0].fn();
+    await clock.timers[1].fn();
+    assert.equal(runs, 2);
+    assert.equal(clock.timers.length, 3);
+    assert.equal(clock.timers[2].ms, 5 * MIN);
+    assert.ok(lines.some((l) => /failed: lender down/.test(l)));
+  });
+
+  test('refuses an interval that is not a positive whole number of ms', () => {
+    for (const bad of [0, -1, 1.5, '5']) assert.throws(() => scheduleEvery({ name: 'e', everyMs: bad, run: async () => {}, log: quiet }), /everyMs/);
+  });
+
+  test('scheduleDaily refuses a bad time at start-up', () => {
+    assert.throws(() => scheduleDaily({ name: 'd', at: '6:30', run: async () => {}, log: quiet }), /HH:MM/);
   });
 });
