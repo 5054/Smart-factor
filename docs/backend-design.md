@@ -9,7 +9,7 @@
 | Service | Folder (on `backend`) | Port | Owner | Status |
 | --- | --- | --- | --- | --- |
 | **Backend API**: auth routes + app routes, one Node.js process | `api/` | 4000 | Auth: Ephraim · Module 2 routes: Kelvin · Module 3: Ephraim · Module 4: Kondwani | To build |
-| **PostgreSQL** | `db/migrations/`, `db/seed/` | 5432 | Ephraim (#8) | To build |
+| **PostgreSQL** | `database/` (migrations, seeds, Docker Compose) | 5432 | Ephraim (#8) | Started: auth tables in #13 |
 | **Rules engine**: all money and state rules | `rules-engine/` | (library) | Ephraim | `money.js` exists |
 | **Buyer verification**: Module 2 domain logic | `buyer-verification/` | (library) | Kelvin | Built on Kelvin's held branches (64 tests); not yet pushed |
 | **Mock ZRA VSDC** | `mock-services/vsdc/` | 4001 | Kelvin | Built (+ taxpayer lookup by George) |
@@ -18,7 +18,7 @@
 
 Auth and app routes live in **one process** with two route groups (`/auth/*` and the rest). The sequence diagrams draw "Auth API" and "Backend API" separately; that's a logical split, not two deployments. One process means one deploy, one token check and no service-to-service auth for the demo.
 
-**Libraries (keep it small):** Express, `pg`, `jsonwebtoken`, `bcrypt`, `zod` (request validation), `nodemailer` (email codes). Tests use Node's built-in `node:test`, like the existing packages. Node 20+, ES modules. Local PostgreSQL 16 runs from a `docker-compose.yml` at the repo root.
+**Libraries (keep it small):** Express, `pg`, `jsonwebtoken`, `bcrypt`, `zod` (request validation), `nodemailer` (email codes). Tests use Node's built-in `node:test`, like the existing packages. Node 20+, ES modules. Local PostgreSQL 16 runs from `database/docker-compose.yml` (Ephraim, #13).
 
 ### Layers inside `api/`
 
@@ -132,7 +132,7 @@ The sequence diagram sends confirm and commit in one call. They're **two calls**
 | `GET /admin/escrow/collections` · `GET /admin/settlements/{id}` | Escrow and settlement | Collections, legs, reconciliation checks | Ephraim |
 | `POST /admin/settlement-legs/{id}/retry` | Escrow: failed leg | `202`; reuses the leg's idempotency key | Ephraim |
 | `POST /admin/payout-holds/{wallet_id}/release` | Act on: held payout | `{ reason }` → `200`; only after the supplier passed step-up | Ephraim |
-| `GET /admin/users` · `POST /admin/users` · `PATCH /admin/users/{id}` | Accounts | Create buyer accounts; `{ status: "suspended" \| "active" \| "deactivated", reason }` | Ephraim |
+| `GET /admin/users` · `POST /admin/users` · `PATCH /admin/users/{id}` | Accounts | Create buyer accounts; `{ status: "suspended" \| "active", reason }` (the `user_status` values in #13; FR-A-007's "deactivate" would need a third value) | Ephraim |
 | `GET /flags?assigned_role=zamtel_admin` | Act on these | Payment-related flags | Kondwani |
 
 ### 3.5 ZRA-Admin · web dashboard
@@ -202,13 +202,13 @@ Run in-process with a simple scheduler (`setInterval`, or `node-cron` if needed)
 
 ```bash
 git fetch origin
-git checkout -b backend/<task> origin/backend
+git checkout -b backend-<task> origin/backend
 # 1. write the tests first, from the tables in this file
 # 2. implement until they pass
 npm test                      # in the package you changed
-npm run test:api              # API tests against a local database (docker compose up -d db)
+(cd database && npm run db:up)  # local PostgreSQL, when the task needs it
 git merge origin/backend      # stay current
-git push -u origin backend/<task>
+git push -u origin backend-<task>
 gh pr create --base backend   # George reviews; Rhoda tests; the branch is deleted after merging
 ```
 
@@ -224,29 +224,31 @@ A task is **done** when:
 
 Each phase can start once the one before it has merged into `backend`. **Bold** tasks are Kelvin's (Module 2 and the shared skeleton).
 
+> Task branches use a **hyphen**: `backend-<task>`, `frontend-<task>`. Git can't create `backend/<task>` while a `backend` branch exists (#14).
+
 | Phase | Task branch | What | Owner | Done when |
 | --- | --- | --- | --- | --- |
 | **0. Agree** | `docs/backend-design` | This file approved by George | Kelvin → George | Merged into `main` |
-| **1. Foundation** | `backend/db-schema` | Migrations for the financing-design §4 tables + seed (admins, sample businesses matching VSDC TPINs) + `docker-compose.yml` | Ephraim (#8) | `npm run db:migrate && npm run db:seed` works on a clean database |
-| | **`backend/api-skeleton`** | **`api/` folder: config, request-id, error handler, JWT check, `requireRole`, zod validation, db pool + transaction helper, `transition()` helper, `GET /health`** | **Kelvin** (agree on #8 first) | A test token for each role gets `200` on a role-guarded test route and `403` on the others |
-| | `backend/auth` | Section 3.1 routes, codes, PIN hashing, lockout, sessions | Ephraim | Sign-up and login flow tests pass, including expiry and lockout |
-| | `backend/audit-log` | `audit.write()` (hash chain) + `GET /audit/verify` | Kondwani | A tampered row makes verify fail |
-| **2. Module 2** | **`backend/buyer-verification`** | **Rebase the held `invoice-checks` and `buyer-decisions` branches onto `backend`, as the `buyer-verification/` package** (needs George's go-ahead; they're on hold) | **Kelvin** | The 64 package tests pass on `backend` |
-| | **`backend/invoices-api`** | **`POST /invoices`, `GET /invoices`, `GET /invoices/{mark_id}` with the PostgreSQL store** | **Kelvin** | API tests cover all VSDC test Mark IDs (000123 to 000129, 999999), mismatch, duplicate and VSDC down |
-| | **`backend/buyer-api`** | **Decision, commitment, `GET /buyer/payments-due`, `canFinance()`** | **Kelvin** | Tests: wrong buyer `403`, dispute blocks financing, commit only after confirm |
-| | **`backend/zra-admin-api`** | **`GET`/`PATCH /admin/zra/businesses`** | **Kelvin** | A non-compliant supplier gets `422 SUPPLIER_NOT_COMPLIANT` from the quote |
-| **3. Money** | `backend/rules-engine` | `quoteAdvance`, `settle`, `reconcile` + the 18 tests in financing-design §7 | Ephraim | All 18 pass |
-| | `backend/mock-lender` · `backend/mock-zamtel` | Mocks from financing-design §6 | Ephraim | Mock tests incl. `X-Mock-Scenario` |
-| | `backend/financing-api` | Quote, financing, wallets, VAT payments, buyer payment, callbacks | Ephraim | The worked example runs end to end; a repeated callback pays nothing twice |
-| **4. Admin and oversight** | `backend/admin-api` · `backend/flags-oversight` | Sections 3.4 and 3.5 (except Kelvin's ZRA routes) | Ephraim · Kondwani | Each dashboard route returns the mockup's numbers for the seed data |
-| **5. Jobs and hardening** | `backend/jobs` | Section 5 jobs | Ephraim · Kelvin (credit-note job) | Each job is safe to run twice |
-| | `backend/e2e` | The whole demo story against the shared fixture `rules-engine/fixtures/worked-example.json` (named in flows.md; Ephraim creates it with the rules engine) | Rhoda + owners | Sign-up to settled, plus the two showcase side flows (credit note after financing, double financing blocked) |
-| **6. Connect the app** | `frontend/<screen>-api` | Swap each `Mock…Service` for an HTTP one (`USE_MOCK_AUTH=false`, `API_BASE_URL`) | Screen owners | Each screen works against the real backend |
+| **1. Foundation** | `backend-database` (#13) | `database/`: Docker Compose, migration runner, auth tables + seed (admins, the VSDC TPINs); then the financing-design §4 tables | Ephraim (#8) | `npm run db:up && npm run migrate && npm run seed` works on a clean database |
+| | **`backend-api-skeleton`** | **`api/` folder: config, request-id, error handler, JWT check, `requireRole`, zod validation, db pool + transaction helper, `transition()` helper, `GET /health`** | **Kelvin** (agree on #8 first) | A test token for each role gets `200` on a role-guarded test route and `403` on the others |
+| | `backend-auth` | Section 3.1 routes, codes, PIN hashing, lockout, sessions | Ephraim | Sign-up and login flow tests pass, including expiry and lockout |
+| | `backend-audit-log` | `audit.write()` (hash chain) + `GET /audit/verify` | Kondwani | A tampered row makes verify fail |
+| **2. Module 2** | **`backend-buyer-verification`** | **Rebase the held `invoice-checks` and `buyer-decisions` branches onto `backend`, as the `buyer-verification/` package** (needs George's go-ahead; they're on hold) | **Kelvin** | The 64 package tests pass on `backend` |
+| | **`backend-invoices-api`** | **`POST /invoices`, `GET /invoices`, `GET /invoices/{mark_id}` with the PostgreSQL store** | **Kelvin** | API tests cover all VSDC test Mark IDs (000123 to 000129, 999999), mismatch, duplicate and VSDC down |
+| | **`backend-buyer-api`** | **Decision, commitment, `GET /buyer/payments-due`, `canFinance()`** | **Kelvin** | Tests: wrong buyer `403`, dispute blocks financing, commit only after confirm |
+| | **`backend-zra-admin-api`** | **`GET`/`PATCH /admin/zra/businesses`** | **Kelvin** | A non-compliant supplier gets `422 SUPPLIER_NOT_COMPLIANT` from the quote |
+| **3. Money** | `backend-rules-engine` | `quoteAdvance`, `settle`, `reconcile` + the 18 tests in financing-design §7 | Ephraim | All 18 pass |
+| | `backend-mock-lender` · `backend-mock-zamtel` | Mocks from financing-design §6 | Ephraim | Mock tests incl. `X-Mock-Scenario` |
+| | `backend-financing-api` | Quote, financing, wallets, VAT payments, buyer payment, callbacks | Ephraim | The worked example runs end to end; a repeated callback pays nothing twice |
+| **4. Admin and oversight** | `backend-admin-api` · `backend-flags-oversight` | Sections 3.4 and 3.5 (except Kelvin's ZRA routes) | Ephraim · Kondwani | Each dashboard route returns the mockup's numbers for the seed data |
+| **5. Jobs and hardening** | `backend-jobs` | Section 5 jobs | Ephraim · Kelvin (credit-note job) | Each job is safe to run twice |
+| | `backend-e2e` | The whole demo story against the shared fixture `rules-engine/fixtures/worked-example.json` (named in flows.md; Ephraim creates it with the rules engine) | Rhoda + owners | Sign-up to settled, plus the two showcase side flows (credit note after financing, double financing blocked) |
+| **6. Connect the app** | `frontend-<screen>-api` | Swap each `Mock…Service` for an HTTP one (`USE_MOCK_AUTH=false`, `API_BASE_URL`) | Screen owners | Each screen works against the real backend |
 
 ### 6.3 What Kelvin can start today
 
 1. Ask George for the go-ahead on the two held branches, now that the design is merged.
-2. Agree on #8 with Ephraim that you build `backend/api-skeleton`, so you don't both write it.
+2. Agree on #8 with Ephraim that you build `backend-api-skeleton`, so you don't both write it (done: told him on #8).
 3. Start the skeleton. It needs nothing from the database to begin: a test role token and an in-memory route are enough to prove the guards.
 
 ## 7. Gaps found while writing this (need the owners' decision)
