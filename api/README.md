@@ -115,6 +115,18 @@ A change needs a `reason` and must change something (`409 NO_CHANGE`). Each one 
 - **Payout hold (FR-I-008).** Every change needs a fresh step-up code. If the supplier has an open financing due within `PAYOUT_HOLD_DAYS` (default 14), or one being paid out right now, the wallet becomes `held` and a `WALLET_CHANGED_BEFORE_SETTLEMENT` flag goes to the Zamtel-Admin. While held, nothing is sent to the wallet: the buyer can still pay, the lender is repaid, and the supplier's leg waits as `pending`. A held wallet stays held after further changes; the Zamtel-Admin's release (`POST /admin/payout-holds/{wallet_id}/release`, next PR) sends the waiting payouts with their original keys.
 - **VAT payments** are Zamtel payouts from the VAT wallet to the ZRA tax account `ZRA-VAT-001` (SIMULATION). Available = balance minus payments still pending, checked under a lock, so two payments can't spend the same VAT. The `payout.completed` callback writes the ledger debit and a `vat_paid` audit event; a repeat changes nothing. A failed payment is retried with the same `Idempotency-Key`.
 
+## ZRA-Admin: oversight
+
+| Method and path | Roles | Query | Success |
+| --- | --- | --- | --- |
+| `GET /oversight` | zra_admin | — | `200 { invoices, financing, vat, compliance, flags, audit }`: totals for the overview screen |
+| `GET /oversight/vat` | zra_admin | `?late=true\|false&as_of=YYYY-MM-DD` | `200 { as_of, due_day, totals, items }`: one item per supplier with a VAT wallet |
+
+Each VAT item is `{ business_id, tpin, name, tpin_status, compliance_status, vat_allocated, vat_paid, vat_pending, vat_balance, outstanding, oldest_unpaid, late, last_paid_at }`, late first, then the most outstanding.
+
+- **Late** follows the VAT return: VAT set aside in a month is due by the **18th of the next month**. Payments, completed or still on their way, cover the oldest VAT first. A supplier is late when VAT set aside before a passed 18th is still not covered; `oldest_unpaid` says which invoice and by when. `as_of` shows the list as of another day (demos, planning).
+- The VAT wallet is a set-aside, not the final VAT liability (BR-07): the VAT return decides what is owed. The list is for follow-up, not a tax assessment.
+
 ## Review flags
 
 Flags start a review; they are never proof of fraud. They are raised by the system through `lib/flags.js` (credit-note job, financing, reconciliation) and stored in `flags` (006).
